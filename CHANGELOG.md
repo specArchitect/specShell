@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.2.0] - 2026-12-12
+
+### Added
+
+- [Legal information](LEGAL.md) explains copyright, artwork rights and third-party attribution, with links to the sources used in the build.
+- Flatpak users can read included licenses and notices offline under `/app/share/licenses/io.github.specarchitect.specshell/`. Builds report any notices they couldn't source, include or verify without interrupting publication.
+
 ## [2.1.3] - 2026-12-04
 
 ### Fixed

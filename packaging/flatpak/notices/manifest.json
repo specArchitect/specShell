@@ -1,0 +1,131 @@
+{
+  "layout": "/app/share/licenses/io.github.specarchitect.specshell/<component>/<filename> (specshell files go directly in the license directory)",
+  "baseCommit": "b91eabd5bd9a7ac4f7684aeba9126ec381d8c87be64cb834b775ffc35915a541",
+  "components": {
+    "specshell": {
+      "source": "https://github.com/specArchitect/specShell/tree/d77ae00ea3bab915e69c22d6b89b531cc888295d",
+      "wrapper": "https://github.com/specArchitect/specShell/tree/cd9ba51f22f4d9d5d7f38523c81674e6e1a416ee",
+      "files": {
+        "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "NOTICE": "78a2500d461593e4406818df0751e87375aa31a1fc5a96b7c0a327ae677e4e89",
+        "BRANDING.md": "93235e20cefb07ef6d9aec364426fe91bce5face2134a1826051259473dfa7c6"
+      }
+    },
+    "electron": {
+      "source": "https://github.com/electron/electron/releases/download/v45.5.0/electron-v45.5.0-linux-x64.zip",
+      "archiveSha256": "36b44cd0c3d355ee74557bea2353e4539f96e1a09733a52a052bd093134a6142",
+      "lockedVersion": "45.5.0",
+      "covers": "Electron and its bundled Chromium, Node.js, V8, FFmpeg and other runtime credits",
+      "files": {
+        "LICENSE.electron.txt": "5154e165bd6c2cc0cfbcd8916498c7abab0497923bafcd5cb07673fe8480087d",
+        "LICENSES.chromium.html": "214152f78cc0b611f63ff8faefcc6670c4605ffbff05f092bb671e6df80ce741"
+      }
+    },
+    "app-builder-lib": {
+      "source": "https://registry.npmjs.org/app-builder-lib/-/app-builder-lib-26.18.1.tgz",
+      "noticeSource": "https://registry.npmjs.org/electron-builder/-/electron-builder-26.18.1.tgz",
+      "lockedVersion": "26.18.1",
+      "covers": "resources/apparmor-profile, generated from templates/linux/apparmor-profile.tpl",
+      "supplement": "electron-builder",
+      "files": {
+        "LICENSE": "bed8d0ab3e6031817f775a641ff37313b0f5591bc8ba0ed79b978dafbd4231ce"
+      }
+    },
+    "zypak": {
+      "source": "https://github.com/refi64/zypak/tree/693a71c5ffa80ec9c9ce2ae03b1ccc493c698e53",
+      "files": {
+        "LICENSE": "db87e67f94ffffed1513469f065d0ca51afdca3ab94fc8455cc779a38cf707db"
+      }
+    },
+    "libsecret": {
+      "source": "https://download.gnome.org/sources/libsecret/0.21/libsecret-0.21.7.tar.xz",
+      "archiveSha256": "6b452e4750590a2b5617adc40026f28d2f4903de15f1250e1d1c40bfd68ed55e",
+      "files": {
+        "COPYING": "a1a33180d02960ab1c5de36cf20b1a2f0fe9888d83826ad263da5db52f1b183b"
+      }
+    },
+    "dbus-glib": {
+      "source": "https://dbus.freedesktop.org/releases/dbus-glib/dbus-glib-0.114.tar.gz",
+      "archiveSha256": "c09c5c085b2a0e391b8ee7d783a1d63fe444e96717cc1814d61b5e8fc2827a7c",
+      "files": {
+        "COPYING": "095e2affe38031d0ca80db5dbf06881306e5f5125f6ba422297396bdfe02b3d5"
+      }
+    },
+    "libappindicator": {
+      "source": "https://launchpad.net/libappindicator/12.10/12.10.0/+download/libappindicator-12.10.0.tar.gz",
+      "archiveSha256": "d5907c1f98084acf28fd19593cb70672caa0ca1cf82d747ba6f4830d4cc3b49f",
+      "files": {
+        "COPYING": "a853c2ffec17057872340eee242ae4d96cbf2b520ae27d903e1b2fef1a5f9d1c",
+        "COPYING.LGPL.2.1": "a9bdde5616ecdd1e980b44f360600ee8783b1f99b8cc83a2beb163a0a390e861"
+      }
+    },
+    "libindicator": {
+      "source": "https://launchpad.net/libindicator/12.10/12.10.1/+download/libindicator-12.10.1.tar.gz",
+      "archiveSha256": "b2d2e44c10313d5c9cd60db455d520f80b36dc39562df079a3f29495e8f9447f",
+      "files": {
+        "COPYING": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+      }
+    },
+    "libdbusmenu": {
+      "source": "https://launchpad.net/libdbusmenu/16.04/16.04.0/+download/libdbusmenu-16.04.0.tar.gz",
+      "archiveSha256": "b9cc4a2acd74509435892823607d966d424bd9ad5d0b00938f27240a1bfa878a",
+      "files": {
+        "COPYING": "a853c2ffec17057872340eee242ae4d96cbf2b520ae27d903e1b2fef1a5f9d1c",
+        "COPYING-GPL3": "fc82ca8b6fdb18d4e3e85cfd8ab58d1bcd3f1b29abe782895abd91d64763f8e7",
+        "COPYING.2.1": "a9bdde5616ecdd1e980b44f360600ee8783b1f99b8cc83a2beb163a0a390e861"
+      }
+    },
+    "libspeechd": {
+      "source": "https://github.com/brailcom/speechd/releases/download/0.12.1/speech-dispatcher-0.12.1.tar.gz",
+      "archiveSha256": "b14a5238d287d2dcce4dd42bbd66ca65fa228e7e683708267f7b34036f7ba4b4",
+      "files": {
+        "COPYING.LGPL": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551",
+        "COPYING.GPL-2": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+        "COPYING.GPL-3": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+      }
+    },
+    "patch-electron-desktop-filename": {
+      "source": "https://codeberg.org/JakobDev/patch-electron-desktop-filename/archive/1.3.tar.gz",
+      "archiveSha256": "9428cd446071139ebe1b1132ae8803f28dd46efdc50ea2dd5621e8f6f4962052",
+      "binarySha256": "286019a68b413f75b095452ef5ecc7d11fa7f360ff3f40dc7c1f808d18fe88cf",
+      "files": {
+        "LICENSE": "c6513d2ce8729b26ee73927db50d35d3931909ef79a4db97649d981ebaf26250"
+      }
+    },
+    "asar-go": {
+      "source": "https://proxy.golang.org/codeberg.org/jakobdev/asar-go/@v/v1.2.0.zip",
+      "archiveSha256": "1eee86b5548679833ec5407ee1d27cffffe4594d6be21aec54fe562018ef3e2a",
+      "embeddedIn": "patch-electron-desktop-filename",
+      "files": {
+        "LICENSE": "c6513d2ce8729b26ee73927db50d35d3931909ef79a4db97649d981ebaf26250"
+      }
+    },
+    "kong": {
+      "source": "https://github.com/alecthomas/kong/tree/14c97a2bfca94fff8da01fef6ceb1fc746303044",
+      "archive": "https://proxy.golang.org/github.com/alecthomas/kong/@v/v1.15.0.zip",
+      "archiveSha256": "40af0f7342da8b195cfa4b95abec2120201fca16c1563e08dbf60efb8583f9e0",
+      "embeddedIn": "patch-electron-desktop-filename",
+      "supplement": "kong",
+      "files": {
+        "COPYING": "b4d35ea38d0b8ef32660d07960489c41c25a22f9d259558b29cd421fd2ee7d54"
+      }
+    },
+    "go": {
+      "source": "https://github.com/golang/go/tree/go1.27.1",
+      "embeddedIn": "patch-electron-desktop-filename",
+      "supplement": "go",
+      "files": {
+        "LICENSE": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"
+      }
+    },
+    "x-sync": {
+      "source": "https://proxy.golang.org/golang.org/x/sync/@v/v0.20.0.zip",
+      "archiveSha256": "7179d4d68800f6fdcadb9d4bbf11cbb5df9b40360c89305c203fe20723cbd375",
+      "embeddedIn": "patch-electron-desktop-filename",
+      "supplement": "go",
+      "files": {
+        "LICENSE": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"
+      }
+    }
+  }
+}

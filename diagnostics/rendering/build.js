@@ -14,6 +14,20 @@ function prepareStage(root, stage, suffix) {
   for (const name of ["package.json", "package-lock.json", "main.js", "app-logic.js", "preload.js", "LICENSE", "NOTICE", "BRANDING.md", "page-modules", "build/icons", "packaging/flatpak/release", "packaging/appimage"]) {
     fs.cpSync(path.join(root, name), path.join(stage, name), { recursive: true });
   }
+  // An unavailable notice must not prevent staging the others. The shared
+  // post-export check reports any gaps against the full inventory.
+  const notices = "packaging/flatpak/notices";
+  for (const file of fs.globSync(["notices.py", "manifest.json", "supplements/*/*"], { cwd: path.join(root, notices) })) {
+    const source = path.join(root, notices, file);
+    const target = path.join(stage, notices, file);
+    try {
+      if (fs.realpathSync(source) !== source || !fs.statSync(source).isFile()) continue;
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.copyFileSync(source, target);
+    } catch (error) {
+      if (!error.code) throw error;
+    }
+  }
   const pkgPath = path.join(stage, "package.json");
   const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
   if (!/^\d+\.\d+\.\d+$/.test(pkg.version)) throw new Error("Diagnostic builds require a stable base version.");

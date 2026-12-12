@@ -33,4 +33,8 @@ mkdir -p "${REPO_DIR}"
 
 flatpak build-bundle "${REPO_DIR}" "${BUNDLE_PATH}" "${APP_ID}" stable
 
+if ! python3 "${SCRIPT_DIR}/../notices/notices.py" inspect "${BUNDLE_PATH}" "${BUILD_DIR}/files"; then
+  printf 'Warning: Flatpak notices for %s could not be verified (inspector failed).\n' "${BUNDLE_PATH##*/}" >&2
+fi
+
 printf 'Built %s\n' "${BUNDLE_PATH}"

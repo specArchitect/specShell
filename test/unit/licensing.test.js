@@ -48,6 +48,27 @@ test("README omits removed credits and keeps the requested license section order
   for (const name of ["LICENSE", "NOTICE", "BRANDING.md"]) assert.ok(fs.existsSync(path.join(root, name)));
 });
 
+test("the public legal guide connects the project terms and pinned sources to the offline notices", () => {
+  const guide = read("LEGAL.md");
+  const { components } = require("../../packaging/flatpak/notices/manifest.json");
+  const pkg = require("../../package.json");
+  assert.match(read("README.md"), /\[Legal information\]\(LEGAL\.md\)\s+for copyright/);
+  assert.ok(guide.includes(`Copyright (c) 2026 [alter.daemon (specArchitect)](${pkg.author.url})`));
+  assert.match(guide, /Apache License 2\.0.*from v1\.1\.0 onward/);
+  assert.match(guide, /Original wrapper v1\.0\.0.*\[MIT notice\]\(NOTICE\)/);
+  assert.match(guide, /not affiliated with, endorsed by, or sponsored by OpenAI/);
+  for (const file of ["NOTICE", "LICENSE", "BRANDING.md", "package-lock.json",
+    "packaging/flatpak/notices/manifest.json", `packaging/flatpak/release/${pkg.build.appId}.yml`]) {
+    assert.ok(guide.includes(`](${file})`) && fs.statSync(path.join(root, file)).isFile(), file);
+  }
+  for (const url of [components.specshell.wrapper, components.electron.source, components.zypak.source]) {
+    assert.ok(guide.includes(`](${url})`), url);
+  }
+  assert.ok(guide.includes(`/app/share/licenses/${pkg.build.appId}/`));
+  assert.ok(guide.includes(`Electron ${components.electron.lockedVersion}`));
+  assert.doesNotMatch(guide, /Permission is hereby granted|TERMS AND CONDITIONS FOR USE/);
+});
+
 test("project metadata retains Apache source licensing", () => {
   const pkg = require("../../package.json");
   const lock = require("../../package-lock.json");

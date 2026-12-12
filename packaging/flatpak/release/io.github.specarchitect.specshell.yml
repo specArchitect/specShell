@@ -24,6 +24,7 @@ modules:
       - install -Dm755 packaging/flatpak/release/specshell /app/bin/specshell
       - mkdir -p /app/lib/io.github.specarchitect.specshell
       - cp -a dist/linux-unpacked/. /app/lib/io.github.specarchitect.specshell/
+      - python3 packaging/flatpak/notices/notices.py install /app || true
       - install -Dm644 packaging/flatpak/release/io.github.specarchitect.specshell.desktop /app/share/applications/io.github.specarchitect.specshell.desktop
       - install -Dm644 packaging/flatpak/release/io.github.specarchitect.specshell.metainfo.xml /app/share/metainfo/io.github.specarchitect.specshell.metainfo.xml
       - install -Dm644 build/icons/icon.svg /app/share/icons/hicolor/scalable/apps/io.github.specarchitect.specshell.svg

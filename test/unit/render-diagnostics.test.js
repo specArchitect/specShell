@@ -69,6 +69,11 @@ test("diagnostic staging is isolated, versioned and fails closed when source anc
     assert.match(manifest, /^branch: render-diagnostic$/m);
     assert.match(manifest, /^command: specshell$/m);
     assert.ok(manifest.includes("packaging/flatpak/release/specshell /app/bin/specshell"));
+    const notices = "packaging/flatpak/notices";
+    assert.ok(manifest.includes(`${notices}/notices.py install /app`));
+    for (const file of ["notices.py", "manifest.json", ...fs.globSync("supplements/*/*", { cwd: path.join(root, notices) })]) {
+      assert.deepEqual(fs.readFileSync(path.join(stage, notices, file)), fs.readFileSync(path.join(root, notices, file)));
+    }
     const builder = fs.readFileSync(path.join(stage, "packaging/flatpak/release/build-flatpak.sh"), "utf8");
     assert.ok(builder.includes('"${APP_ID}" render-diagnostic'));
     assert.ok(builder.includes("dist/specshell_${VERSION}_${ARCH}.flatpak"));
@@ -84,4 +89,22 @@ test("diagnostic staging is isolated, versioned and fails closed when source anc
   } finally {
     fs.rmSync(temporary, { recursive: true, force: true });
   }
+});
+
+test("an unreadable diagnostic notice does not interrupt staging other inputs", t => {
+  const root = path.resolve(__dirname, "../..");
+  const internal = path.resolve(root, "../internal");
+  fs.mkdirSync(internal, { recursive: true });
+  const temporary = fs.mkdtempSync(path.join(internal, "diagnostic-notices-"));
+  t.after(() => fs.rmSync(temporary, { recursive: true, force: true }));
+  const stage = path.join(temporary, "stage");
+  const copy = fs.copyFileSync;
+  t.mock.method(fs, "copyFileSync", (from, ...args) => {
+    if (from.endsWith("notices/manifest.json")) throw Object.assign(new Error("denied"), { code: "EACCES" });
+    return copy(from, ...args);
+  });
+  prepareStage(root, stage, "renderdiag.99");
+  assert.ok(!fs.existsSync(path.join(stage, "packaging/flatpak/notices/manifest.json")));
+  assert.ok(fs.existsSync(path.join(stage, "packaging/flatpak/notices/notices.py")));
+  assert.ok(fs.existsSync(path.join(stage, "packaging/flatpak/release/specshell")));
 });

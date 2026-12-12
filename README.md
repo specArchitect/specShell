@@ -302,6 +302,8 @@ npm run build:flatpak:release
 
 Validates metadata and repackages `dist/linux-unpacked/` into a `.flatpak` in `dist/`. The unpacked app is built if missing; rebuild it with `npm run build:linux` after source changes.
 
+The build copies verified license and attribution files offline, then checks the finished bundle. Any notice it couldn't source, include or verify appears in one warning in the local build output or the hosted build log. These warnings leave the release decision to the maintainer.
+
 After building all three formats, check them and generate checksums:
 
 ```bash
@@ -338,6 +340,8 @@ This project is Linux-focused, and support and feature work will stay practical 
 This is an unofficial, community project. It is not affiliated with, endorsed by, or sponsored by OpenAI. "OpenAI" and "ChatGPT" are trademarks of OpenAI.
 
 The app only opens the official ChatGPT website (`https://chatgpt.com`) in a desktop window and does not include or redistribute any OpenAI software. Your use of ChatGPT remains subject to OpenAI's terms and policies.
+
+See [Legal information](LEGAL.md) for copyright, third-party sources and offline notices.
 
 ## License
 
