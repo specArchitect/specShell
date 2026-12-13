@@ -118,6 +118,7 @@ html {
     [popover],
     dialog,
     [data-user-message-bubble],
+    .messaging-root :is(.message-bubble, .incoming-message-surface),
     form[data-chatgpt-composer],
     form[data-chatgpt-composer] *
 ) {

@@ -17,6 +17,7 @@ const DEFAULT_SHORTCUTS = {
   settings: "Control+,",
   home: "Alt+Q",
   codex: "Alt+X",
+  chatgpt: "Alt+C",
   projects: "Alt+P",
   schedule: "Alt+S",
   temporary: "Control+T",

@@ -10,7 +10,7 @@ const ROOT = path.resolve(__dirname, "../..");
 const KINDS = ["appimage", "deb", "flatpak"];
 // Deliberately independent of app-logic.js: a changed default must fail this check.
 const EXPECTED_SHORTCUTS = Object.freeze({
-  newWindow: "Control+N", settings: "Control+,", home: "Alt+Q", codex: "Alt+X",
+  newWindow: "Control+N", settings: "Control+,", home: "Alt+Q", codex: "Alt+X", chatgpt: "Alt+C",
   projects: "Alt+P", schedule: "Alt+S", temporary: "Control+T",
 });
 const execute = (command, args, options = {}) => execFileSync(command, args, {
@@ -202,12 +202,20 @@ async function fixtureServer(root) {
   const script = `(() => {
     for (const name of Object.keys(window.__pins)) window.__setPinned(name, false);
     window.__menuFormat = 'compact'; window.__menuDelay = 150;
+    window.addEventListener("popstate", () => {
+      if (location.pathname !== "/settings/account") return;
+      window.__installSwitcher("available");
+      document.getElementById("more").hidden = true;
+      document.getElementById("projects-heading").insertAdjacentHTML("afterend", '<button data-app-action-sidebar-project-create>+</button>');
+    });
     const id = Math.random().toString(36).slice(2);
     document.title = 'package-smoke-' + id;
     const report = () => fetch('/report', { method:'POST', body:JSON.stringify({
       id, title:document.title, heading:document.querySelector('#view h1')?.textContent,
       counts:window.__actionCounts, pins:window.__pins, flashed:window.__menuFlashed === true,
-      masked:window.__menuMaskObserved === true,
+      masked:window.__menuMaskObserved === true, switchHidden:window.__switchFrames > 0 && !window.__switchFlash,
+      listVisible:document.getElementById('projects-list').checkVisibility(),
+      ring:window.__ringPainted, focusReturned:window.__focusReturned,
       filter:getComputedStyle(document.getElementById('navigation-menu')).filter,
       font:getComputedStyle(document.body).font, scale:window.devicePixelRatio,
       noNode:typeof require === 'undefined' && typeof process === 'undefined',
@@ -298,7 +306,7 @@ async function checkPackage({ root, pkg, manifest, kind, artifact, directory, si
     key(primary, "ctrl+n");
     const extra = await until(() => reports.size === 2 && [...reports.values()].find(report => report.id !== primary.id && report.modules && report.noNode), child, "new window binding", signal);
     checks.shortcutBindings = ["newWindow"];
-    for (const [chord, name, heading] of [["alt+q", "home", "Home"], ["alt+x", "codex", "Codex"],
+    for (const [chord, name, heading] of [["alt+x", "codex", "Codex"],
       ["alt+p", "projects", "Projects"], ["alt+s", "schedule", "Schedules"]]) {
       key(reports.get(extra.id), chord);
       const report = await until(() => { const r = reports.get(extra.id); return r.counts[name] === 1 && r.heading === heading && r.filter === "none" && r; }, child, name, signal);
@@ -307,8 +315,14 @@ async function checkPackage({ root, pkg, manifest, kind, artifact, directory, si
       checks.shortcutBindings.push(name);
     }
     checks.noMenuFlash = true;
-    key(reports.get(extra.id), "alt+q");
-    await until(() => reports.get(extra.id).heading === "Home", child, "return home", signal);
+    // Scheduled replaces the Projects surface without adding a history entry.
+    for (const heading of ["Codex", "Home"]) {
+      key(reports.get(extra.id), "alt+q");
+      await until(() => reports.get(extra.id).heading === heading, child, `back to ${heading}`, signal);
+      const { counts } = reports.get(extra.id);
+      assert.equal(counts.home, 0); assert.equal(counts.newChat, 0); assert.equal(counts.codex, 1);
+    }
+    checks.shortcutBindings.push("home");
     key(reports.get(extra.id), "ctrl+t");
     await until(() => reports.get(extra.id).heading === "Temporary chat" && reports.get(extra.id).counts.temporary === 1, child, "temporary binding", signal);
     checks.shortcutBindings.push("temporary");
@@ -318,10 +332,27 @@ async function checkPackage({ root, pkg, manifest, kind, artifact, directory, si
     assert.equal(settings.font, beforeSettings.font); assert.equal(settings.scale, beforeSettings.scale);
     assert.equal(reports.size, 2, "settings must preserve the document");
     checks.shortcutBindings.push("settings"); checks.settingsDocumentPreserved = true;
+    key(settings, "alt+c");
+    const chat = await until(() => {
+      const r = reports.get(extra.id);
+      return r.heading === "Home" && r.counts.chatgpt === 1 && r.focusReturned && r.filter === "none" && r;
+    }, child, "ChatGPT product binding", signal);
+    assert.equal(chat.switchHidden, true); assert.equal(chat.counts.home, 0); assert.equal(chat.counts.newChat, 0);
+    checks.shortcutBindings.push("chatgpt");
+    for (const [clicks, visible] of [[1, true], [2, false]]) {
+      key(chat, "alt+p");
+      await until(() => {
+        const r = reports.get(extra.id);
+        return r.counts.projectsHeading === clicks && r.listVisible === visible && r.heading === "Home";
+      }, child, visible ? "expand Projects" : "collapse Projects", signal);
+    }
+    checks.projectsToggled = true;
+    for (const report of reports.values()) assert.equal(report.ring, false, "shortcut painted a button focus ring");
+    checks.noButtonRing = true;
     assert.deepEqual([...checks.shortcutBindings].sort(), Object.keys(EXPECTED_SHORTCUTS).sort());
     assert(Object.values(reports.get(primary.id).counts).every(count => count === 0), "shortcuts changed the other window");
     assert.equal(settings.noNode, true); assert.equal(settings.modules, true);
-    key(settings, "ctrl+q");
+    key(chat, "ctrl+q");
     await until(() => child.exitCode !== null || child.signalCode !== null, child, "quit", signal);
     assert.equal(child.exitCode, 0); assert.equal(child.signalCode, null); checks.quit = true;
   } catch (error) {

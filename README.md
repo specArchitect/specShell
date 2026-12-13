@@ -21,7 +21,7 @@ Keep the familiar ChatGPT experience. Add the Linux desktop controls that make i
 | 🛡️ **Sandboxed Flatpak** | No broad host or home-folder access by default—just the permissions needed to run the app. |
 | ⌨️ **Keyboard-first navigation** | Scroll with Vim-style keys, jump through long conversations, and follow links with lettered hints. |
 | 🪟 **Desktop control** | Keep ChatGPT close with tray controls and a configurable show/hide shortcut, where your desktop supports them. |
-| 🚀 **Quick chat actions** | Open Settings, toggle temporary chat, or use available Home/Codex controls—even while typing. |
+| 🚀 **Quick chat actions** | Go back, switch to Codex, open Settings or toggle temporary chat—even while typing. |
 | 🎨 **Your look, your workflow** | Add custom CSS and trusted scripts; save your preferred zoom and spellcheck settings. |
 | 📊 **Usage at a glance** | See the remaining percentage without hovering when ChatGPT provides its usage meter—no extra requests or idle polling. |
 | ⚡ **Optional Performance mode** | Try simpler output for heavy chats. Off by default; next launch only. Content and speed may differ. |
@@ -115,7 +115,7 @@ To override the bundled styling, create a file named `custom.css` here:
 
 The app looks specifically for the filename `custom.css`.
 
-An example stylesheet is available at `resources/examples/styles/custom.css`. It is a starting point: copy it to the path above to use it. It removes rounded corners, applies a monospace font and flattens the composer, and it follows the active theme through `html[data-theme]`. If you copied an earlier version, copy it again after upgrading, because ChatGPT's markup changed and older rules no longer match.
+An example stylesheet is available at `resources/examples/styles/custom.css`. It is a starting point: copy it to the path above to use it. It removes rounded corners, applies a monospace font and flattens the composer, and it follows the active theme through `html[data-theme]`. If you copied an earlier version, merge or recopy the updated example, then fully quit and reopen specShell.
 
 ## Power-User Scripts
 
@@ -204,10 +204,11 @@ On Flatpak desktops, global shortcut registration depends on desktop portal supp
 
 `Ctrl+,` (comma) opens ChatGPT Settings while the app window is focused, including while typing. The Application menu also provides **ChatGPT Settings**. This action is disabled on sign-in pages and is not a system-wide shortcut.
 
-- `Alt+Q`: activate the rail's actual Home button, not New Chat.
-- `Alt+X`: activate the sidebar's Codex button using its normal website action.
-- `Alt+P`: open Projects.
-- `Alt+S`: open Schedule.
+- `Alt+Q`: go back one page in this window's ChatGPT history. Existing `shortcuts.home` bindings now control Back.
+- `Alt+X`: switch directly to Codex when available in the sidebar or ChatGPT product menu.
+- `Alt+C`: return to regular ChatGPT from any view through the product menu. If you already assigned `Alt+C` to another action, set `shortcuts.chatgpt` to a free shortcut.
+- `Alt+P`: expand or collapse the Projects list. Older layouts with a dedicated Projects page open that page.
+- `Alt+S`: open Scheduled, even when it's under More.
 - `Ctrl+T`: switch temporary chat on or off. From a non-chat view, return home and enable temporary chat. ChatGPT's own confirmations are preserved.
 
 These shortcuts also work while typing and with Vimium disabled. They are window-local, ignore held-key repeats, and are not intercepted on external sign-in pages. `Ctrl+B` and `Alt+B` are left to the website. If a navigation control is unavailable in the current site layout, its shortcut does not substitute another action.

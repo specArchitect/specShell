@@ -43,6 +43,13 @@
       #footer-wrap::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 24px; background-color: rgb(0, 0, 0); }
       #footer-wrap::before { content: ""; position: absolute; left: 0; right: 0; bottom: 50px; height: 26px; background-image: linear-gradient(rgba(252, 252, 252, 0), rgba(252, 252, 252, 1)); }
       [data-user-message-bubble] { display: inline-block; padding: 8px 12px; border-radius: 19.25px; background: #eee; }
+      .messaging-root { --message-bubble-radius: 22px; }
+      .message-row { display: flex; margin: 8px 0; }
+      .message-row.self { justify-content: flex-end; }
+      .message-bubble, .incoming-message-surface { border-radius: var(--message-bubble-radius); max-width: 20ch; padding: 8px 12px; background: #eee; }
+      [data-theme="dark"] .messaging-root { color: white; }
+      [data-theme="dark"] .messaging-root :is(.message-bubble, .incoming-message-surface) { background: #333; }
+      .messaging-root .message-row.self .message-bubble { background: #06c; color: white; }
       .turn { margin: 12px 0; }
       #filler { height: 3000px; }
       form[data-chatgpt-composer] { padding: 12px; }
@@ -86,9 +93,24 @@
           </div>
           <div class="turn">
             <h4 data-conversation-role="assistant" style="position: absolute; width: 1px; height: 1px; overflow: hidden">Assistant said</h4>
-            <div data-markdown-text-style="assistant-message">Fixture answer</div>
+            <div data-markdown-text-style="assistant-message">Fixture <strong>answer</strong></div>
             <button id="thread-btn-1" type="button">Copy</button>
             <button id="thread-btn-2" type="button">Good</button>
+          </div>
+          <div class="messaging-root">
+            <div class="message-row self">
+              <div class="message-bubble-wrap"><div class="message-bubble-surface">
+                <div id="dot-outgoing" class="message-bubble">Fixture question long enough to wrap across lines.</div>
+              </div></div>
+            </div>
+            <div class="message-row" data-dot-message>
+              <div class="message-bubble-wrap"><div class="message-bubble-surface">
+                <div id="dot-incoming" class="message-bubble">Fixture response long enough to wrap across lines.</div>
+              </div></div>
+            </div>
+            <div class="message-row" data-dot-message>
+              <div id="dot-surface" class="incoming-message-surface">Another response long enough to wrap across lines.</div>
+            </div>
           </div>
           <div id="filler"></div>
           <div class="[visibility:var(--thread-composer-disclaimer-visibility,inherit)]" data-markdown-copy="exclude">ChatGPT can make mistakes. Check important info.</div>

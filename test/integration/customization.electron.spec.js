@@ -107,7 +107,7 @@ test.describe("without customization files", () => {
       trustedNavigationHosts: [],
       userAgentMode: "browser",
       shortcuts: {
-        newWindow: "Control+N", settings: "Control+,", home: "Alt+Q", codex: "Alt+X",
+        newWindow: "Control+N", settings: "Control+,", home: "Alt+Q", codex: "Alt+X", chatgpt: "Alt+C",
         projects: "Alt+P", schedule: "Alt+S", temporary: "Control+T",
       },
     });

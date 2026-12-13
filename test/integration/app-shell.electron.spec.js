@@ -79,10 +79,45 @@ for (const stylesheet of [undefined, exampleCss]) {
 test.describe("example stylesheet", () => {
   test.describe.configure({ mode: "serial" });
 
+  async function checkDotBubbles(page, theme, radius) {
+    const incoming = theme === "dark" ? "rgb(51, 51, 51)" : "rgb(238, 238, 238)";
+    for (const id of ["dot-outgoing", "dot-incoming", "dot-surface"]) {
+      const bubble = page.locator(`#${id}`);
+      await expect(bubble).toBeVisible();
+      const paint = await bubble.evaluate((element) => {
+        const style = getComputedStyle(element);
+        const row = element.closest(".message-row").getBoundingClientRect();
+        const box = element.getBoundingClientRect();
+        const text = document.createRange();
+        text.selectNodeContents(element);
+        return {
+          corners: [style.borderTopLeftRadius, style.borderTopRightRadius,
+            style.borderBottomRightRadius, style.borderBottomLeftRadius],
+          background: style.backgroundColor,
+          left: box.left === row.left,
+          right: box.right === row.right,
+          wrapped: text.getClientRects().length > 1 && element.scrollWidth <= element.clientWidth,
+        };
+      });
+      const outgoing = id === "dot-outgoing";
+      expect(paint, `${theme} ${id}`).toEqual({
+        corners: Array(4).fill(radius),
+        background: outgoing ? "rgb(0, 102, 204)" : incoming,
+        left: !outgoing, right: outgoing, wrapped: true,
+      });
+    }
+    await expect(page.locator(".avatar")).toHaveCSS("border-radius", "9999px");
+    await expect(page.locator("[data-markdown-text-style] strong")).toBeVisible();
+  }
+
   test("without a stylesheet the fixture is rounded (control)", async () => {
     const session = await launch(undefined);
     try {
       expect((await roundedElements(session.page)).length).toBeGreaterThan(5);
+      for (const theme of ["light", "dark"]) {
+        await session.page.evaluate((value) => document.documentElement.setAttribute("data-theme", value), theme);
+        await checkDotBubbles(session.page, theme, "22px");
+      }
     } finally {
       await session.close();
     }
@@ -95,9 +130,8 @@ test.describe("example stylesheet", () => {
       for (const theme of ["light", "dark"]) {
         await page.evaluate((value) => document.documentElement.setAttribute("data-theme", value), theme);
         expect(await roundedElements(page), `rounded elements in the ${theme} theme`).toEqual([]);
+        await checkDotBubbles(page, theme, "0px");
       }
-
-      await expect(page.locator(".avatar")).toHaveCSS("border-top-left-radius", "9999px");
     } finally {
       await session.close();
     }

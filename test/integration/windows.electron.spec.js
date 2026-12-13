@@ -391,18 +391,20 @@ for (const custom of [false, true]) test(`${custom ? "remapped" : "default"} pag
       wc.executeJavaScript = (script, ...args) => {
         // Navigation installs no confirmation observer. An unnecessary cleanup
         // round trip must not keep its lock and discard the next shortcut.
-        if (script.endsWith(")(undefined, false, undefined, true)")) return new Promise(() => {});
+        if (/\)\(\.\.\.\[null,false,"(?:home|codex|projects|schedule)",null\]\)$/.test(script)) return new Promise(() => {});
         return execute(script, ...args);
       };
     }, extra.id);
     await press(app, extra.id, custom ? "C" : "X", { modifiers: ["alt"] });
     await expect(extra.page.getByRole("heading", { name: "Codex", exact: true })).toBeVisible();
     await press(app, extra.id, custom ? "H" : "Q", { modifiers: ["alt"] });
+    await expect(extra.page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+    await press(app, extra.id, custom ? "H" : "Q", { modifiers: ["alt"] });
     await expect(extra.page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
     await extra.page.locator("textarea").focus();
     await press(app, extra.id, "T", { modifiers: custom ? ["control", "alt"] : ["control"] });
     await expect(extra.page.getByRole("heading", { name: "Temporary chat", exact: true })).toBeVisible();
-    expect(await extra.page.evaluate(() => window.__actionCounts)).toMatchObject({ codex: 1, home: 1, temporary: 1, newChat: 0, submitted: 0 });
+    expect(await extra.page.evaluate(() => window.__actionCounts)).toMatchObject({ codex: 1, home: 0, temporary: 1, newChat: 0, submitted: 0 });
     await expect(page.locator("textarea")).toHaveValue("Primary draft");
     expect(page.url()).toBe(`${fixture.url}c/primary`);
     expect(await page.evaluate(() => window.__sourceDocument === window.__windowDocument)).toBe(true);

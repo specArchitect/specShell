@@ -11,7 +11,7 @@ if (!output || !["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"].every(key
   throw new Error("Settings audit requires an output path and isolated XDG profile roots.");
 }
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
-const result = { checks: [], actions: [], navigation: [], hintReturns: [], sidebarNavigation: [] };
+const result = { checks: [], actions: [], back: [], hintReturns: [], sidebarNavigation: [] };
 app.setName("specShell");
 const identity = observeLiveUserAgent(app, process.env.XDG_CONFIG_HOME);
 result.routeEvents = [];
@@ -38,15 +38,19 @@ function inspectPage(composerSelector) {
   }).length;
   const settingsRoute = location.pathname === "/settings/account";
   const fullBleed = Boolean(document.querySelector('[data-app-shell-main-content-layout="full-bleed"]'));
+  const settingsSidebar = [...document.querySelectorAll("button[data-settings-panel-slug]")].some(visible);
   const accountHeading = [...document.querySelectorAll("main h1, main h2")].some(element => visible(element) && element.textContent.trim() === "Account");
+  const scheduled = !composer && [...document.querySelectorAll("main h1")].some(element => visible(element) && element.textContent.trim() === "Scheduled");
+  const savedChat = Boolean(composer && location.pathname.startsWith("/c/") && location.href === window.__settingsAuditChat &&
+    [...document.querySelectorAll("main [data-app-action-timeline-scroll]")].some(visible));
   const home = location.pathname === "/";
   const temporary = new URL(location.href).searchParams.get("temporary-chat") === "true";
   const onControl = [...document.querySelectorAll('button[aria-label="Temporary chat"]')].some(visible);
   const offControl = [...document.querySelectorAll('button[aria-label="Turn off temporary chat"]')].some(visible);
   return { composer: Boolean(composer), settingsRoute, fullBleed, headings, controls, settingsLinks,
-    home, temporary, onControl, offControl,
+    home, temporary, onControl, offControl, scheduled, savedChat,
     sameDocument: window.__settingsAuditDocument === true,
-    settingsReady: settingsRoute && fullBleed && accountHeading && !composer };
+    settingsReady: settingsRoute && (fullBleed || settingsSidebar) && accountHeading && !composer };
 }
 
 // Drafts, routes and font names stay in their owning renderer, including when
@@ -68,15 +72,68 @@ function inspectPreservation(composerSelector, remember) {
   };
 }
 
+// Survey the signed-in navigation independently of shortcut dispatch. Open
+// More and the product picker with real input and inspect their mounted rows.
+function inspectSidebarOptions(pointFor) {
+  const shown = element => element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+    !element.closest('[inert], [aria-hidden="true"]');
+  const point = element => {
+    if (!element || !shown(element) || element.matches(':disabled, [aria-disabled="true"]')) return null;
+    const rect = element.getBoundingClientRect();
+    const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+    return element.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+  };
+  const named = (element, pattern) => [element.getAttribute("aria-label"), element.getAttribute("title"),
+    element.innerText, element.querySelector("svg title")?.textContent, element.querySelector("svg[aria-label]")?.getAttribute("aria-label"),
+    ...(element.getAttribute("aria-labelledby") || "").split(/\s+/).map(id => document.getElementById(id)?.textContent)]
+    .some(text => pattern.test((text || "").trim()));
+  const controls = [...document.querySelectorAll(':is(#app-shell-sidebar, [data-app-navigation-rail]) :is(button, a, [role="button"], [role="link"], [role="menuitem"]), [data-sidebar-destination="builtin:codex"]')]
+    .filter(element => shown(element) && !element.closest('[data-interactive-row-link], [role="menu"], [data-explore-row]'));
+  const moreControls = controls.filter(element => element.matches("button") &&
+    (element.matches('[data-initial-home-action="explore"]') || named(element, /^(more|explore)$/i)));
+  const more = moreControls.find(point);
+  const product = controls.find(element => element.matches('button, [role="button"], [aria-haspopup="menu"]') &&
+    named(element, /^(?:(?:switch to )?(?:ChatGPT|Codex)|switch product)$/i) && !element.hasAttribute("data-sidebar-destination") &&
+    (element.hasAttribute("aria-haspopup") || element.hasAttribute("aria-expanded") || element.closest("header")));
+  const rows = [...document.querySelectorAll('[role="menu"] :is([role^="menuitem"], button, a), [data-explore-row="destination"] button')].filter(shown);
+  const chatGPT = rows.find(row => named(row, /^ChatGPT(?:\s*Create, learn, and explore)?$/i));
+  const codex = rows.find(row => named(row, /^Codex(?:\s*Build, debug, and ship)?$/i));
+  const section = [...document.querySelectorAll("#app-shell-sidebar button[data-app-action-sidebar-section-toggle][aria-expanded]")]
+    .find(element => named(element, /^Projects$/i) && shown(element));
+  if (pointFor) {
+    if (pointFor === "section") section?.scrollIntoView({ block: "nearest", behavior: "instant" });
+    return point({ more, product, chatGPT, section }[pointFor]);
+  }
+  const destination = (elements, name) => elements.some(element => element.getAttribute("data-sidebar-destination") === `builtin:${name}` ||
+    (element.closest('[data-explore-row="destination"]') && element.id.endsWith(`-builtin:${name}`)));
+  const selected = element => Boolean(element?.matches('[aria-checked="true"], [aria-selected="true"], [aria-current="page"], [data-state="checked"]'));
+  return {
+    more: moreControls.length > 0, product: Boolean(product), menuOpen: rows.length > 0 ||
+      [more, product].some(element => element?.getAttribute("aria-expanded") === "true"),
+    destinations: rows.some(row => row.hasAttribute("data-sidebar-destination") || row.closest('[data-explore-row="destination"]')),
+    menuSchedule: destination(rows, "automations"), menuProjects: destination(rows, "projects"),
+    menuCodex: destination(rows, "codex") || Boolean(codex),
+    directCodex: destination(controls, "codex") || controls.some(element => element !== product && named(element, /^(?:open )?codex(?:\s*\(opens in (?:a )?new tab\))?$/i)),
+    choices: Boolean(chatGPT && codex && chatGPT !== codex),
+    codexSelected: selected(codex) && !selected(chatGPT),
+    codexActive: Boolean(product && named(product, /^(Codex|Switch to ChatGPT)$/i)) ||
+      controls.some(element => element.getAttribute("data-sidebar-destination") === "builtin:codex" && selected(element)) ||
+      [...document.querySelectorAll("main h1")].some(element => shown(element) && element.textContent.trim() === "Codex"),
+    section: Boolean(section && document.querySelector("#app-shell-sidebar [data-app-action-sidebar-project-create]")),
+    expanded: section?.getAttribute("aria-expanded") === "true",
+    sectionVisible: Boolean(point(section)),
+  };
+}
+
 function inspectSidebarNavigation(action, prepare, cleanup) {
   const visible = element => {
     const rect = element.getBoundingClientRect();
     return rect.width >= 6 && rect.height >= 6 && rect.bottom > 0 && rect.right > 0 && rect.top < innerHeight && rect.left < innerWidth;
   };
-  const destination = action === "projects" ? "builtin:projects" : "builtin:automations";
+  const destination = { projects: "builtin:projects", schedule: "builtin:automations", codex: "builtin:codex" }[action];
   const matches = element => element.getAttribute("data-sidebar-destination") === destination ||
     (element.matches("button") && element.closest('[data-explore-row="destination"]') && element.id.endsWith(`-${destination}`));
-  const controls = [...document.querySelectorAll('[data-app-navigation-rail] button, #app-shell-sidebar button, [data-explore-row="destination"] button, [role="menuitem"]')].filter(matches);
+  const controls = [...document.querySelectorAll('[data-app-navigation-rail] [data-sidebar-destination], #app-shell-sidebar [data-sidebar-destination], [data-explore-row="destination"] button, [role="menuitem"]')].filter(matches);
   if (prepare) {
     const control = controls.find(element => {
       if (!visible(element) || element.disabled || element.getAttribute("aria-disabled") === "true") return false;
@@ -89,22 +146,225 @@ function inspectSidebarNavigation(action, prepare, cleanup) {
       return top === element || element.contains(top);
     });
     const audit = window.__sidebarNavigationAudit = {
-      available: Boolean(control), clicks: 0, headingClicks: 0,
+      available: Boolean(control), clicks: 0, headingClicks: 0, otherClicks: 0, buttonRing: false,
     };
+    const activated = new Set();
+    const inspectFrame = () => {
+      const focused = document.activeElement;
+      if (activated.has(focused) && !focused.closest('[role="menu"], [role="dialog"]')) {
+        const style = getComputedStyle(focused);
+        if (style.outlineStyle !== "none" || (focused.matches(":focus-visible") && style.boxShadow !== "none")) audit.buttonRing = true;
+      }
+      audit.frame = requestAnimationFrame(inspectFrame);
+    };
+    inspectFrame();
     audit.clickListener = event => {
-      const target = event.target instanceof Element ? event.target.closest('button,a,[role="menuitem"]') : null;
+      const target = event.target instanceof Element ? event.target.closest('button,a,[role="button"],[role^="menuitem"],[role="option"]') : null;
       if (!target) return;
-      if (matches(target)) { audit.clicks++; audit.available = true; }
-      if (target.hasAttribute("data-app-action-sidebar-section-toggle") && target.textContent.trim() === "Projects") audit.headingClicks++;
+      activated.add(target);
+      const named = pattern => [target.getAttribute("aria-label"), target.innerText, target.querySelector("svg title")?.textContent]
+        .some(text => pattern.test((text || "").trim()));
+      if (matches(target) || (action === "codex" && named(/^(?:open )?codex(?:\s*Build, debug, and ship|\s*\(opens in (?:a )?new tab\))?$/i))) audit.clicks++;
+      else if (target.hasAttribute("data-app-action-sidebar-section-toggle") && named(/^Projects$/i)) audit.headingClicks++;
+      else if (!target.matches('[data-initial-home-action="explore"]') && !named(/^(more|explore)$/i)) audit.otherClicks++;
     };
     document.addEventListener("click", audit.clickListener, true);
   }
   const audit = window.__sidebarNavigationAudit;
-  if (cleanup && audit) document.removeEventListener("click", audit.clickListener, true);
+  if (cleanup && audit) {
+    document.removeEventListener("click", audit.clickListener, true);
+    cancelAnimationFrame(audit.frame);
+  }
   const surfaceReady = [...document.querySelectorAll("h1")]
-    .some(element => visible(element) && element.textContent.trim().toLowerCase() === (action === "projects" ? "projects" : "scheduled")) &&
+    .some(element => visible(element) && element.textContent.trim().toLowerCase() === (action === "schedule" ? "scheduled" : action)) &&
     ![...document.querySelectorAll("#prompt-textarea, [role='textbox'][contenteditable='true']")].some(visible);
-  return { available: audit?.available === true, clicks: audit?.clicks || 0, headingClicks: audit?.headingClicks || 0, surfaceReady };
+  return { available: audit?.available === true, clicks: audit?.clicks || 0, headingClicks: audit?.headingClicks || 0,
+    otherClicks: audit?.otherClicks || 0, buttonRing: audit?.buttonRing, surfaceReady };
+}
+
+async function auditNavigation(extra, press, waitFor, preserved, primary) {
+  const wc = extra.webContents;
+  const history = wc.navigationHistory;
+  const zoom = wc.getZoomFactor();
+  const source = async () => ({ ...await preserved(wc), zoomPreserved: wc.getZoomFactor() === zoom });
+  const shortcut = key => press(key, ["control", "alt"], extra);
+  const options = (pointFor = null) => wc.executeJavaScript(`(${inspectSidebarOptions})(${JSON.stringify(pointFor)})`);
+  const sidebar = (action, prepare = false, cleanup = false) => wc.executeJavaScript(
+    `(${inspectSidebarNavigation})(${JSON.stringify(action)}, ${prepare}, ${cleanup})`);
+  const until = async (probe, ready, timeout = 5000) => {
+    const deadline = Date.now() + timeout;
+    let state = await probe();
+    while (!ready(state) && Date.now() < deadline) {
+      await delay(100);
+      state = await probe();
+    }
+    return state;
+  };
+  const click = async control => {
+    const point = await options(control);
+    if (!point) throw new Error("audit-control-blocked");
+    const x = Math.round(point.x * zoom), y = Math.round(point.y * zoom);
+    for (const type of ["mouseDown", "mouseUp"]) wc.sendInputEvent({ type, x, y, button: "left", clickCount: 1 });
+  };
+  const survey = async control => {
+    const mounted = state => control === "more" ? state.destinations : state.choices;
+    await click(control);
+    try {
+      let state = await until(options, mounted);
+      // Allow late rows the whole lookup window before declaring an absence.
+      if (control === "more") state = await until(options, page => page.menuCodex && page.menuProjects, 3000);
+      if (!mounted(state)) throw new Error("audit-menu-unrecognized");
+      return state;
+    } finally {
+      await press("Escape", [], extra);
+      if ((await until(options, state => !state.menuOpen)).menuOpen) throw new Error("audit-menu-still-open");
+    }
+  };
+  const checkPage = async predicate => {
+    const page = await waitFor(predicate, wc);
+    if (!predicate(page)) throw new Error("navigation-surface-missing");
+  };
+  const record = async (name, variant, outcome) => {
+    result.sidebarNavigation.push({ name, variant, ...outcome, source: await source(), primary: await primary() });
+  };
+
+  // Exercise a cold, closed More menu before inspecting its contents manually.
+  // The actual Scheduled surface is mandatory, even if discovery missed a row.
+  result.stage = "schedule";
+  await preserved(wc, true);
+  const homeIndex = history.getActiveIndex();
+  const initial = await until(options, state => state.more);
+  const before = await sidebar("schedule", true);
+  if (initial.menuOpen || before.surfaceReady || (!before.available && !initial.more)) throw new Error("schedule-precondition");
+  await shortcut("S");
+  await checkPage(page => page.scheduled);
+  // Check again after the route change can replay hover on More.
+  await until(options, state => !state.menuOpen);
+  await delay(400);
+  const closed = await options();
+  const schedule = await sidebar("schedule", false, true);
+  await record("schedule", before.available ? "direct" : "more", {
+    ...schedule, menuClosed: !closed.menuOpen, advanced: history.getActiveIndex() === homeIndex + 1,
+  });
+
+  result.stage = "chat";
+  // The link and its exact address stay in the renderer. Require the editor
+  // and transcript of this same conversation both before and after Settings.
+  const opened = await until(() => wc.executeJavaScript(`(() => {
+    const link = [...document.querySelectorAll("#app-shell-sidebar nav a[data-interactive-row-link]")].find(element => {
+      if (element.origin !== location.origin || !element.pathname.startsWith("/c/")) return false;
+      const rect = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+    });
+    if (!link) return false;
+    window.__settingsAuditChat = link.href;
+    link.click();
+    return true;
+  })()`, true), Boolean);
+  if (!opened) throw new Error("saved-chat-unavailable");
+  await checkPage(page => page.savedChat);
+  result.stage = "settings";
+  await shortcut(",");
+  await checkPage(page => page.settingsReady);
+  result.stage = "back";
+  const length = history.length();
+  if (history.getActiveIndex() !== homeIndex + 3) throw new Error("unexpected-history");
+  await wc.executeJavaScript(`(() => {
+    window.__backAuditClicks = 0;
+    window.__backAuditListener = () => window.__backAuditClicks++;
+    document.addEventListener("click", window.__backAuditListener, true);
+  })()`);
+  try {
+    for (const [view, ready] of [["chat", page => page.savedChat], ["schedule", page => page.scheduled],
+      ["home", page => page.home && page.readiness.ready]]) {
+      const index = history.getActiveIndex();
+      await shortcut("H");
+      const page = await waitFor(ready, wc);
+      result.back.push({ view, rendered: ready(page), steps: index - history.getActiveIndex(),
+        forward: history.canGoForward(), lengthPreserved: history.length() === length,
+        clicks: await wc.executeJavaScript("window.__backAuditClicks"), source: await source(), primary: await primary() });
+      if (!ready(page) || history.getActiveIndex() !== index - 1) throw new Error("back-failed");
+    }
+  } finally {
+    await wc.executeJavaScript(`document.removeEventListener("click", window.__backAuditListener, true);
+      delete window.__backAuditListener; delete window.__backAuditClicks; delete window.__settingsAuditChat;`);
+  }
+
+  result.stage = "projects";
+  const home = await until(options, state => !initial.more || state.more);
+  const more = home.more ? await survey("more") : null;
+  if (!before.available && !more?.menuSchedule) throw new Error("scheduled-entry-missing");
+  const projects = await sidebar("projects", true);
+  const variant = projects.available ? "direct" : more?.menuProjects ? "more" : "section";
+  if (projects.surfaceReady || (variant === "section" && !home.section)) throw new Error("projects-precondition");
+  const scroll = '#app-shell-sidebar [data-app-action-sidebar-scroll]';
+  const top = await wc.executeJavaScript(`document.querySelector("${scroll}")?.scrollTop`);
+  try {
+    const transitions = [];
+    if (variant === "section") {
+      for (const expanded of [!home.expanded, home.expanded]) {
+        await press("P", ["alt"], extra);
+        const state = await until(options, page => page.sectionVisible && page.expanded === expanded && !page.menuOpen);
+        await wc.executeJavaScript("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+        transitions.push({ expanded: state.expanded, visible: state.sectionVisible, closed: !state.menuOpen });
+      }
+    } else {
+      await press("P", ["alt"], extra);
+      await until(() => sidebar("projects"), state => state.surfaceReady, 50000);
+    }
+    const after = await until(options, state => !state.menuOpen);
+    await record("projects", variant, { ...await sidebar("projects", false, true), menuClosed: !after.menuOpen,
+      wasExpanded: home.expanded, transitions });
+  } finally {
+    const current = await options();
+    if (home.section && current.section && current.expanded !== home.expanded) {
+      await click("section");
+      const restored = await until(options, state => state.section && state.expanded === home.expanded);
+      if (!restored.section || restored.expanded !== home.expanded) throw new Error("projects-restore-failed");
+    }
+  }
+  if (variant !== "section") {
+    await press("O", ["control", "shift"], extra);
+    await checkPage(page => page.home && page.readiness.ready);
+  }
+  if (Number.isFinite(top)) await wc.executeJavaScript(`document.querySelector("${scroll}")?.scrollTo({ top: ${top}, behavior: "instant" })`);
+
+  result.stage = "codex";
+  const start = await options();
+  if (start.menuOpen || start.codexActive || start.more !== Boolean(more)) throw new Error("codex-precondition");
+  if (start.product && (await survey("product")).codexSelected) throw new Error("codex-already-selected");
+  const placement = start.product ? "product" : start.directCodex ? "direct" : more?.menuCodex ? "more" : "unavailable";
+  await preserved(wc, true);
+  await sidebar("codex", true);
+  try {
+    await shortcut("X");
+    if (placement === "unavailable") await delay(3500);
+    const after = await until(options, state => !state.menuOpen && (placement === "unavailable" || state.codexActive));
+    const outcome = await sidebar("codex", false, true);
+    const switched = after.codexActive || (start.product && !after.menuOpen && (await survey("product")).codexSelected);
+    await record("codex", placement, { ...outcome, switched, menuClosed: !after.menuOpen,
+      direct: start.directCodex, product: start.product, inMore: Boolean(more?.menuCodex) });
+    if (start.product && switched) {
+      await press("C", ["alt"], extra);
+      await checkPage(page => page.composer && !page.temporary);
+      const chat = await until(options, state => !state.menuOpen && !state.codexActive);
+      result.returnedToChat = chat.product && !chat.menuOpen && !chat.codexActive && !(await survey("product")).codexSelected;
+    }
+  } finally {
+    // Return through the site's own product choice, never a task or a URL.
+    if (start.product) {
+      const active = await options();
+      if (!active.menuOpen) await click("product");
+      const menu = await until(options, state => state.choices);
+      if (!menu.choices) throw new Error("product-restore-unavailable");
+      if (active.codexActive || menu.codexSelected) await click("chatGPT");
+      else await press("Escape", [], extra);
+      const restored = await until(options, state => !state.menuOpen && !state.codexActive && state.product);
+      if (restored.menuOpen || restored.codexActive || !restored.product) throw new Error("product-restore-failed");
+      if (menu.codexSelected && (await survey("product")).codexSelected) throw new Error("product-still-selected");
+    }
+  }
+  delete result.stage;
 }
 
 let primaryWindow;
@@ -155,8 +415,7 @@ app.on("browser-window-created", (_event, window) => {
       result.menu = Boolean(settingsMenu?.enabled && settingsMenu.accelerator === "Control+Alt+,");
       for (const mode of ["shortcut", "menu"]) {
         if (mode === "menu") {
-          // Site New Chat is audit setup only, not proof of the optional Home binding.
-          // It needs neither a Back entry nor an available Home control.
+          // Site New Chat is setup only, independent of the Back check below.
           await press("O", ["control", "shift"]);
           const ready = await waitFor(state => state.home && state.composer);
           if (!ready.home || !ready.composer) { result.error = "new-chat-reset-unavailable"; finish(3); return; }
@@ -193,33 +452,6 @@ app.on("browser-window-created", (_event, window) => {
         if (!passed) throw new Error("action-not-rendered");
         await delay(200);
       };
-      for (const [name, key] of [["home", "H"], ["codex", "X"]]) {
-        if (!(await inspect()).settingsReady) {
-          await press(",", ["control", "alt"]);
-          if (!(await waitFor(page => page.settingsReady)).settingsReady) throw new Error("settings-not-rendered");
-        }
-        const available = await wc.executeJavaScript(`(() => {
-          window.__navigationAuditURL = location.href;
-          window.__navigationAuditClicks = 0;
-          const name = ${JSON.stringify(name)};
-          const control = [...document.querySelectorAll("a,button,[role='button'],[role='link']")].find(el => {
-            if (el.closest("main,[role='main'],article") || el.getBoundingClientRect().width < 6 || el.getBoundingClientRect().height < 6) return false;
-            return name === "codex" ? el.getAttribute("data-sidebar-destination") === "builtin:codex" : [el.getAttribute("aria-label"),el.getAttribute("title"),el.innerText].some(text => /^(?:home|go home|go to home)$/i.test((text || "").trim()));
-          });
-          if (!control) return false;
-          control.addEventListener("click", () => window.__navigationAuditClicks++, {once:true});
-          return true;
-        })()`);
-        const navigationZoom = wc.getZoomFactor();
-        const navigationFont = await wc.executeJavaScript("getComputedStyle(document.body).fontFamily");
-        await press(key, ["control", "alt"]);
-        const outcome = await wc.executeJavaScript("({clicks:window.__navigationAuditClicks,unchanged:location.href===window.__navigationAuditURL,sameDocument:window.__settingsAuditDocument===true})");
-        result.navigation.push({ name, available, ...outcome, zoomPreserved: wc.getZoomFactor() === navigationZoom,
-          fontPreserved: await wc.executeJavaScript(`getComputedStyle(document.body).fontFamily === ${JSON.stringify(navigationFont)}`) });
-        if (available ? outcome.clicks !== 1 : !outcome.unchanged) throw new Error("navigation-dispatch-failed");
-      }
-      await press(",", ["control", "alt"]);
-      if (!(await waitFor(page => page.settingsReady)).settingsReady) throw new Error("settings-not-rendered");
       await checkAction("temporary-from-settings", "T", true);
       await checkAction("temporary-off-after-settings", "T", false);
       await checkAction("temporary-on", "T", true);
@@ -298,34 +530,8 @@ app.on("browser-window-created", (_event, window) => {
           !result.newWindow.security.processHidden || !result.newWindow.security.requireHidden ||
           !result.newWindow.security.debuggerDetached) throw new Error("new-window-state-failed");
 
-      for (const [name, key] of [["projects", "P"], ["schedule", "S"]]) {
-        await press(",", ["control", "alt"], extra);
-        if (!(await waitFor(page => page.settingsReady, extraWC)).settingsReady) throw new Error("extra-settings-not-rendered");
-        // Settings can replace the normal sidebar with its own navigation.
-        // New Chat is audit setup only: the production shortcut still activates
-        // only its actual Projects/Schedule control and never takes this path.
-        await press("O", ["control", "shift"], extra);
-        if (!(await waitFor(page => page.home && page.readiness.ready, extraWC)).readiness.ready) throw new Error("extra-home-not-rendered");
-        await preserved(extraWC, true);
-        const extraZoom = extraWC.getZoomFactor();
-        const sidebar = (prepare = false, cleanup = false) => extraWC.executeJavaScript(`(${inspectSidebarNavigation})(${JSON.stringify(name)}, ${prepare}, ${cleanup})`);
-        const before = await sidebar(true);
-        await press(key, ["control", "alt"], extra);
-        let state = await sidebar();
-        const unavailableDeadline = Date.now() + 3500;
-        const deadline = Date.now() + 50000;
-        while (!state.surfaceReady && Date.now() < deadline && (state.available || Date.now() < unavailableDeadline)) {
-          await delay(250);
-          state = await sidebar();
-        }
-        state = await sidebar(false, true);
-        const source = { ...await preserved(extraWC), zoomPreserved: extraWC.getZoomFactor() === extraZoom };
-        const primary = { ...await preserved(wc), zoomPreserved: wc.getZoomFactor() === primaryZoom };
-        const passed = Object.values(primary).every(Boolean) && source.documentPreserved && source.fontPreserved && source.zoomPreserved &&
-          state.headingClicks === 0 && (state.available ? !before.surfaceReady && state.surfaceReady && state.clicks === 1 : Object.values(source).every(Boolean));
-        result.sidebarNavigation.push({ name, ...state, status: passed ? state.available ? "verified" : "unavailable" : "failed", source, primary });
-        if (!passed) throw new Error("sidebar-navigation-failed");
-      }
+      await auditNavigation(extra, press, waitFor, preserved,
+        async () => ({ ...await preserved(wc), zoomPreserved: wc.getZoomFactor() === primaryZoom }));
 
       const closed = new Promise(resolve => extra.once("closed", () => resolve(true)));
       extra.close();

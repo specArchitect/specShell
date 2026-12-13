@@ -409,7 +409,7 @@ function refreshWindow(window = mainWindow) {
 
 // Serialized into the page only during a shortcut action. No listeners or
 // observers remain installed, and no page/account text leaves the renderer.
-function inspectChatActionPage(toggleExpected, watchConfirmation, navigationAction, allowNavigationMenu = false) {
+function inspectChatActionPage(toggleExpected, watchConfirmation, action, step) {
   const visible = element => {
     const rect = element.getBoundingClientRect();
     if (rect.width < 6 || rect.height < 6 || rect.bottom <= 0 || rect.right <= 0 || rect.top >= innerHeight || rect.left >= innerWidth) return false;
@@ -419,67 +419,126 @@ function inspectChatActionPage(toggleExpected, watchConfirmation, navigationActi
     }
     return true;
   };
+  const hasDialog = () => [...document.querySelectorAll("[role='dialog'], [role='alertdialog']")].some(element =>
+    visible(element) && !(action && action !== "home" && element.getAttribute("role") === "dialog" && element.querySelector('[data-explore-row="destination"]')));
+  const blocked = hasDialog();
+  // A menu can return focus after its exit animation, even after unmount.
+  // Ignore only that return, never the next Tab, Vimium or pointer action.
+  const releaseButton = element => {
+    if (document.activeElement === element) element.blur();
+    const guard = new AbortController();
+    const stop = () => guard.abort();
+    const signal = AbortSignal.any([guard.signal, AbortSignal.timeout(500)]);
+    window.addEventListener("keydown", stop, { capture: true, signal });
+    window.addEventListener("pointerdown", stop, { capture: true, signal });
+    element.addEventListener("focus", () => { stop(); element.blur(); }, { signal });
+  };
+  if (action) {
+    const all = (selector, root = document) => [...root.querySelectorAll(selector)];
+    if (action === "home") {
+      if (!blocked) window.__specShellVimiumNavigation?.exitHintMode?.();
+      return { blocked };
+    }
+    const trigger = document.querySelector("[data-specshell-nav-trigger]");
+    if (step === "cleanup") {
+      if (trigger) releaseButton(trigger);
+      trigger?.removeAttribute("data-specshell-nav-trigger");
+      return {};
+    }
+    const owner = trigger?.getAttribute("aria-controls");
+    const popups = all('[role="menu"], [role="dialog"]:has([data-explore-row="destination"])')
+      .filter(el => !owner || el.id === owner);
+    // An exiting popup can still paint after it becomes aria-hidden.
+    if (step === "closing") return { open: popups.some(el => el.checkVisibility()), blocked };
+    const menus = popups.filter(visible);
+    if (blocked) return { blocked };
+    const point = el => {
+      if (!el || !visible(el) || el.matches(':disabled,[disabled],[aria-disabled="true"],[data-disabled]')) return null;
+      const rect = el.getBoundingClientRect();
+      const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+      return el.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+    };
+    if (step === "recheck") return { point: point(trigger) };
+    const label = (el, pattern) => {
+      const labelledBy = (el.getAttribute("aria-labelledby") || "").split(/\s+/).map(id => document.getElementById(id)?.textContent || "").join(" ");
+      return [el.getAttribute("aria-label"), el.title, labelledBy, el.innerText, el.textContent,
+        el.querySelector("svg title")?.textContent, el.querySelector("svg[aria-label]")?.getAttribute("aria-label")]
+        .some(value => pattern.test((value || "").trim().replace(/\s+/g, " ")));
+    };
+    const destination = { codex: "builtin:codex", projects: "builtin:projects", schedule: "builtin:automations" }[action];
+    const switching = action === "codex" || action === "chatgpt";
+    const productLabel = /^(?:(?:Switch to )?(?:ChatGPT|Codex)|Switch product)$/i;
+    const activate = el => {
+      if (!point(el)) return { blocked: true, open: menus.length > 0 };
+      if (action === "codex" && el.matches('[aria-checked="true"], [aria-selected="true"], [aria-current="page"], [data-state="checked"]')) {
+        return { blocked: true, open: menus.length > 0 };
+      }
+      window.__specShellVimiumNavigation?.exitHintMode?.();
+      const menu = menus[0];
+      const opener = !trigger && menu?.id && all(':is(#app-shell-sidebar, [data-app-navigation-rail]) [aria-controls]')
+        .find(button => button.getAttribute("aria-controls") === menu.id);
+      el.click();
+      if (opener) releaseButton(opener);
+      if (!menu) releaseButton(el);
+      return { clicked: true };
+    };
+    if (menus.length) {
+      const menu = menus.length === 1 && menus[0];
+      if (!menu || menu.closest("article, [data-message-author-role], form[data-chatgpt-composer]")) return { blocked: true };
+      const rows = all('button, a, [role^="menuitem"]', menu).filter(visible);
+      const entry = destination && rows.find(el => el.getAttribute("data-sidebar-destination") === destination ||
+        (el.matches("button") && el.closest('[data-explore-row="destination"]') && el.id.endsWith(`-${destination}`)));
+      if (entry) return activate(entry);
+      // Product rows include a subtitle. Match the product name within the row,
+      // and require both products in the same switcher, never a global text match.
+      if (switching && (step === "product" || (!step && all(':is(#app-shell-sidebar, [data-app-navigation-rail]) [aria-expanded="true"][aria-haspopup="menu"]')
+        .some(el => el.getAttribute("aria-controls") === menu.id && label(el, productLabel))))) {
+        const named = name => rows.find(row => label(row, name) || all("span,div", row).some(child => name.test(child.textContent.trim())));
+        const chat = named(/^ChatGPT$/i), codex = named(/^Codex$/i);
+        if (chat && codex && chat !== codex) return activate(action === "chatgpt" ? chat : codex);
+      }
+      return { open: true, populated: rows.some(el => el.hasAttribute("data-sidebar-destination")) };
+    }
+    if (step === "more" || step === "product") return { open: false };
+    if (step === "section") {
+      const section = all('#app-shell-sidebar nav button[data-app-action-sidebar-section-toggle][aria-expanded]')
+        .find(el => label(el, /^Projects$/i) && el.closest("nav").querySelector("[data-app-action-sidebar-project-create]"));
+      if (!section || !section.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return {};
+      if (!point(section)) section.scrollIntoView({ block: "center", behavior: "instant" });
+      if (!point(section)) return {};
+      window.__specShellVimiumNavigation?.exitHintMode?.();
+      // Suppress only the focus default of this trusted mouse press. The
+      // click still toggles Projects; keyboard and Vimium focus stay native.
+      section.addEventListener("mousedown", event => {
+        event.preventDefault();
+        releaseButton(section);
+      }, { once: true, signal: AbortSignal.timeout(1000) });
+      return { point: point(section) };
+    }
+    const controls = all(':is(#app-shell-sidebar, [data-app-navigation-rail]) :is(a,button,[role="link"],[role="button"],[role="menuitem"]), [data-sidebar-destination="builtin:codex"]')
+      .filter(el => !el.closest("article, [data-message-author-role], [data-chatgpt-search-message-ids], form[data-chatgpt-composer], [data-interactive-row-link]") && visible(el));
+    const direct = controls.filter(el => el.getAttribute("data-sidebar-destination") === destination);
+    if (direct.length) return activate(direct.find(point));
+    const product = switching && controls.find(el => el.matches(':is(button,[role="button"])[aria-haspopup="menu"]') &&
+      label(el, productLabel) && point(el));
+    if (action === "chatgpt" && !product) return {};
+    if (action === "codex" && product && label(product, /^(?:Codex|Switch to ChatGPT)$/i)) return { clicked: true };
+    if (action === "codex" && !product) {
+      const codex = controls.find(el => !el.hasAttribute("aria-haspopup") &&
+        label(el, /^(?:codex|open codex)(?:\s*\(opens in (?:a )?new tab\))?$/i));
+      if (codex) return activate(codex);
+    }
+    const more = controls.find(el => el.matches("button") &&
+      (el.dataset.initialHomeAction === "explore" || label(el, /^(more|explore)$/i)) && point(el));
+    const opener = product || more;
+    if (!opener || opener.getAttribute("aria-expanded") === "true") return {};
+    window.__specShellVimiumNavigation?.exitHintMode?.();
+    opener.setAttribute("data-specshell-nav-trigger", "");
+    return { menu: product ? "product" : "more", background: getComputedStyle(opener).backgroundColor };
+  }
   const home = location.pathname === "/";
   const composer = [...document.querySelectorAll("#prompt-textarea, form [role='textbox'][contenteditable='true']")].some(visible);
   const temporary = new URL(location.href).searchParams.get("temporary-chat") === "true";
-  const hasDialog = () => [...document.querySelectorAll("[role='dialog'], [role='alertdialog']")].some(element =>
-    visible(element) && !(allowNavigationMenu && element.getAttribute("role") === "dialog" && element.querySelector('[data-explore-row="destination"]')));
-  const blocked = hasDialog();
-  // Resolve the actual navigation control by its accessible name. Never use
-  // New Chat, sidebar toggling, a guessed URL, or a fixed screen coordinate.
-  const navigationControls = [...document.querySelectorAll("a, button, [role='link'], [role='button'], [role='menuitem']")].filter(element => {
-    if (element.closest("article, [data-message-author-role], [data-chatgpt-search-message-ids], form[data-chatgpt-composer]")) return false;
-    const navigation = element.closest("nav, aside, [role='navigation'], #app-shell-sidebar");
-    const destination = element.getAttribute("data-sidebar-destination") === "builtin:codex";
-    return (destination || navigation || !element.closest("main, [role='main']")) && visible(element);
-  });
-  const navigationControl = action => {
-    const destination = { home: "builtin:home", codex: "builtin:codex", projects: "builtin:projects", schedule: "builtin:automations" }[action];
-    const controls = navigationControls.filter(element => element.closest("#app-shell-sidebar, [data-app-navigation-rail]") ||
-      (action === "codex" && element.getAttribute("data-sidebar-destination") === destination) ||
-      (!element.closest("main, [role='main']") && element.closest("[role='menu'], [data-explore-row='destination']")));
-    const supplied = controls.find(element => element.getAttribute("data-sidebar-destination") === destination ||
-      (element.matches("button") && element.closest("[data-explore-row='destination']") && element.id.endsWith(`-${destination}`)));
-    if (supplied || action === "projects" || action === "schedule") return supplied;
-    return navigationControls.find(element => {
-      const labelledBy = (element.getAttribute("aria-labelledby") || "").split(/\s+/).map(id => document.getElementById(id)?.textContent || "").join(" ");
-      const names = [element.getAttribute("aria-label"), element.getAttribute("title"), labelledBy, element.innerText, element.textContent, element.querySelector("svg title")?.textContent];
-      return names.some(name => {
-        const normalized = (name || "").trim().replace(/\s+/g, " ").toLowerCase();
-        if (action === "home") return ["home", "go home", "go to home"].includes(normalized);
-        return /^(?:codex|open codex)(?:\s*\(opens in (?:a )?new tab\))?$/.test(normalized);
-      });
-    });
-  };
-  const homeControl = navigationControl("home");
-  const codexControl = navigationControl("codex");
-  let navigationClicked = false;
-  let navigationPoint = null;
-  if (!blocked && ["home", "codex", "projects", "schedule"].includes(navigationAction)) {
-    const control = navigationControl(navigationAction);
-    if (control && !control.matches(":disabled") && !control.hasAttribute("disabled") && control.getAttribute("aria-disabled") !== "true") {
-      const rect = control.getBoundingClientRect();
-      if (control.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))) {
-        window.__specShellVimiumNavigation?.exitHintMode?.();
-        control.click();
-        navigationClicked = true;
-      }
-    } else if (!control) {
-      // Unpinned destinations live in the site's More/Explore menu. Never pin
-      // them, toggle a section heading, or replace their action with a URL.
-      const navigation = document.querySelector("[data-app-navigation-rail]") || document.querySelector("#app-shell-sidebar");
-      const more = [...(navigation?.querySelectorAll("button") || [])].find(element =>
-        visible(element) && !element.matches(":disabled") && element.getAttribute("aria-disabled") !== "true" &&
-        [element.getAttribute("aria-label"), element.innerText, element.textContent].some(name => /^(?:more|explore)$/i.test((name || "").trim())));
-      if (more) {
-        const rect = more.getBoundingClientRect();
-        if (more.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))) {
-          window.__specShellVimiumNavigation?.exitHintMode?.();
-          navigationPoint = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-        }
-      }
-    }
-  }
   const watchKey = "__specShellActionConfirmation";
   if (typeof watchConfirmation === "boolean") {
     window[watchKey]?.observer.disconnect();
@@ -500,21 +559,89 @@ function inspectChatActionPage(toggleExpected, watchConfirmation, navigationActi
       const top = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
       if (button.contains(top)) {
         button.click();
+        if (button.isConnected) releaseButton(button);
         clicked = true;
       }
     }
   }
-  return { home, composer, temporary, blocked, clicked, togglePresent: Boolean(button), confirmationSeen: window[watchKey]?.seen === true,
-    homeControl: Boolean(homeControl), codexControl: Boolean(codexControl), navigationClicked, navigationPoint };
+  return { home, composer, temporary, blocked, clicked, togglePresent: Boolean(button), confirmationSeen: window[watchKey]?.seen === true };
+}
+
+async function runNavigationAction(action, window, inspect) {
+  const wc = window.webContents;
+  const click = ({ x, y }) => {
+    const zoom = wc.getZoomFactor();
+    const point = { x: Math.round(x * zoom), y: Math.round(y * zoom) };
+    for (const type of ["mouseDown", "mouseUp"]) wc.sendInputEvent({ type, ...point, button: "left", clickCount: 1 });
+  };
+  const start = await inspect();
+  if (start.blocked || start.clicked || start.open) return;
+  if (action === "home") {
+    // Keep the existing settings key, but follow this window's browser history.
+    const history = wc.navigationHistory;
+    if (!isOnApplicationPage(window) || !history.canGoBack()) return;
+    const previous = history.getEntryAtIndex(history.getActiveIndex() - 1);
+    if (isApplicationUrl(previous?.url, initialUrl)) history.goBack();
+    return;
+  }
+  if (start.menu) {
+    let mask;
+    try {
+      // Keep hit testing intact, including while Radix mounts and dismisses
+      // its portal. Never hide an unrelated confirmation dialog.
+      mask = await wc.insertCSS(`
+        [data-specshell-nav-trigger] { background-color: ${start.background} !important; box-shadow: none !important; outline: none !important; transition: none !important; }
+        [role="menu"], [role="dialog"]:has([data-explore-row="destination"]), [data-radix-popper-content-wrapper]:has([role="menu"], [data-explore-row="destination"]) {
+          filter: opacity(0) !important; animation: none !important; transition: none !important;
+        }
+      `);
+      const { point } = await inspect("recheck");
+      if (!point) return;
+      click(point);
+      // The synthetic click leaves Chromium hovering More. Restore the real
+      // pointer position so a route change cannot reopen it after dismissal.
+      const cursor = screen.getCursorScreenPoint(), bounds = window.getContentBounds();
+      wc.sendInputEvent({ type: "mouseMove", x: cursor.x - bounds.x, y: cursor.y - bounds.y });
+      const deadline = Date.now() + 3000;
+      let entry;
+      do {
+        entry = await inspect(start.menu);
+        if (entry.blocked || entry.clicked || (entry.populated && action === "projects")) break;
+        await new Promise(resolve => setTimeout(resolve, 40));
+      } while (Date.now() < deadline);
+      // A site may ignore a click. Dismiss only our still-open menu, never
+      // send Escape to a confirmation that replaced it.
+      const closeBy = Date.now() + 1000;
+      let dismissAt = entry.clicked ? Date.now() + 500 : 0;
+      while (Date.now() < closeBy) {
+        const state = await inspect("closing");
+        if (!state.open) break;
+        if (!state.blocked && (entry.open || entry.clicked) && Date.now() >= dismissAt) {
+          dismissAt = Infinity;
+          wc.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
+          wc.sendInputEvent({ type: "keyUp", keyCode: "Escape" });
+        }
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      if (entry.clicked || entry.blocked) return;
+    } finally {
+      await inspect("cleanup").catch(() => {});
+      if (mask && !wc.isDestroyed()) await wc.removeInsertedCSS(mask).catch(() => {});
+    }
+  }
+  if (action === "projects") {
+    const { point } = await inspect("section");
+    if (point) click(point);
+  }
 }
 
 async function runChatGPTAction(action, window) {
   if (!isOnApplicationPage(window) || chatActionsInFlight.has(window)) return;
   chatActionsInFlight.add(window);
-  let navigationMenuCss;
-  const inspect = (expected, watch, navigation) => {
+  const inspect = async (expected, watch, step) => {
     if (!isOnApplicationPage(window)) throw new Error("Application page unavailable");
-    return window.webContents.executeJavaScript(`(${inspectChatActionPage})(${typeof expected === "boolean" ? expected : "undefined"}, ${typeof watch === "boolean" ? watch : "undefined"}, ${JSON.stringify(navigation) || "undefined"}, ${["home", "codex", "projects", "schedule"].includes(action)})`, true);
+    const args = JSON.stringify([expected, watch, action === "temporary" ? null : action, step]);
+    return window.webContents.executeJavaScript(`(${inspectChatActionPage})(...${args})`, true);
   };
   // Bounded, action-time waits only; nothing is scheduled while idle.
   const waitFor = async predicate => {
@@ -535,34 +662,12 @@ async function runChatGPTAction(action, window) {
     return state;
   };
   try {
-    let state = await inspect();
-    if (state.blocked) return;
-    if (["home", "codex", "projects", "schedule"].includes(action)) {
-      // Dispatch exactly one existing button action, even on / or a same-URL
-      // secondary surface. The site's handler owns routing and confirmations.
-      const activation = await inspect(undefined, undefined, action);
-      if (activation.navigationPoint) {
-        navigationMenuCss = await window.webContents.insertCSS(`
-          [data-radix-popper-content-wrapper] { filter: opacity(0) !important; }
-          [data-radix-popper-content-wrapper] * { animation: none !important; transition: none !important; }
-        `);
-        const zoom = window.webContents.getZoomFactor();
-        const point = { x: Math.round(activation.navigationPoint.x * zoom), y: Math.round(activation.navigationPoint.y * zoom) };
-        window.webContents.sendInputEvent({ type: "mouseDown", ...point, button: "left", clickCount: 1, modifiers: [] });
-        window.webContents.sendInputEvent({ type: "mouseUp", ...point, button: "left", clickCount: 1, modifiers: [] });
-        const deadline = Date.now() + 3000;
-        do {
-          const entry = await inspect(undefined, undefined, action);
-          if (entry.navigationClicked) return;
-          if (entry.blocked) return;
-          await new Promise(resolve => setTimeout(resolve, 50));
-        } while (Date.now() < deadline);
-        window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
-        window.webContents.sendInputEvent({ type: "keyUp", keyCode: "Escape" });
-        console.warn("ChatGPT navigation control unavailable.");
-      } else if (!activation.navigationClicked) console.warn("ChatGPT navigation control unavailable.");
+    if (action !== "temporary") {
+      await runNavigationAction(action, window, step => inspect(undefined, undefined, step));
       return;
     }
+    let state = await inspect();
+    if (state.blocked) return;
     // Remember even a quickly cancelled dialog between action-time probes.
     await inspect(undefined, true);
     if (!state.home && (!state.composer || !state.togglePresent)) {
@@ -586,9 +691,6 @@ async function runChatGPTAction(action, window) {
   } finally {
     if (action === "temporary") {
       try { await inspect(undefined, false); } catch {}
-    }
-    if (navigationMenuCss && !window.isDestroyed()) {
-      await window.webContents.removeInsertedCSS(navigationMenuCss).catch(() => {});
     }
     chatActionsInFlight.delete(window);
   }

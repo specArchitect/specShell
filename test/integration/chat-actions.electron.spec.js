@@ -6,7 +6,7 @@ const { createProfile, launchApp, clickMenuItem, getZoomFactor, trackExternalOpe
 test.describe.configure({ mode: "serial" });
 let app, page, profile, fixture;
 const overlay = "[data-specshell-hints='true']";
-async function press(key, { repeat = false, modifiers = /^[qxps]$/i.test(key) ? ["alt"] : ["control"] } = {}) {
+async function press(key, { repeat = false, modifiers = /^[qxcps]$/i.test(key) ? ["alt"] : ["control"] } = {}) {
   return app.evaluate(({ BrowserWindow }, { key, repeat, modifiers }) => new Promise(resolve => {
     const wc = BrowserWindow.getAllWindows()[0].webContents;
     wc.once("before-input-event", event => resolve(event.defaultPrevented));
@@ -54,12 +54,20 @@ async function route(path) {
     dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
     window.__actionCounts = { home: 0, codex: 0, projects: 0, projectsHeading: 0, schedule: 0, newChat: 0, temporary: 0, back: 0, pageKeys: 0, submitted: 0, decoy: 0 };
     window.__actionDocument = true;
+    window.__ringPainted = false;
   }, path);
 }
 const counts = () => page.evaluate(() => window.__actionCounts);
 async function navigationFinished() {
   await expect(page.locator("#navigation-menu")).toBeHidden();
   await expect.poll(() => page.locator("#navigation-menu").evaluate(el => getComputedStyle(el).filter)).toBe("none");
+  if (await page.locator("#product").count()) await page.waitForFunction(() => window.__focusReturned);
+  await expectNoButtonRing();
+}
+async function expectNoButtonRing() {
+  expect(await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => {
+    resolve(window.__ringPainted || document.activeElement.matches("button"));
+  })))).toBe(false);
 }
 async function addSidebarDecoys() {
   await page.locator("main").evaluate(el => {
@@ -102,56 +110,50 @@ test.beforeEach(async () => {
   await route("/");
 });
 
-for (const path of ["/settings/account", "/projects", "/tasks", "/schedules", "/c/fixture"]) {
-  test(`Alt+Q clicks Home, not New Chat, from ${path} while typing without a reload`, async () => {
-    await route(path);
-    let documents = 0;
-    const request = req => { if (req.resourceType() === "document") documents++; };
-    page.on("request", request);
-    try {
-      await page.locator("input, textarea").focus();
-      await press("Q");
-      await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
-      expect(await page.evaluate(() => window.__actionDocument)).toBe(true);
-      expect(await getZoomFactor(app)).toBe(1.25);
-      await expect(page.locator("body")).toHaveCSS("font-family", "monospace");
-      expect(documents).toBe(0);
-      expect(await counts()).toMatchObject({ home: 1, newChat: 0, codex: 0, back: 0, pageKeys: 0, submitted: 0 });
-    } finally { page.off("request", request); }
-  });
-}
-
-for (const path of ["/", "/?temporary-chat=true"]) test(`Alt+Q invokes the Home handler even at ${path}, preserving its normal no-op`, async () => {
-  await route(path);
+test("Alt+Q with no previous entry preserves a draft", async () => {
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.navigationHistory.clear());
   await page.locator("textarea").fill("Unsent fixture draft");
   await press("Q");
   await page.waitForTimeout(200);
   await expect(page.locator("textarea")).toHaveValue("Unsent fixture draft");
-  expect(new URL(page.url()).search).toBe(new URL(path, fixture.url).search);
-  expect(await counts()).toMatchObject({ home: 1, newChat: 0, temporary: 0, pageKeys: 0 });
+  expect(await counts()).toMatchObject({ home: 0, newChat: 0, temporary: 0, pageKeys: 0 });
 });
 
-test("Alt+Q activates Home on a secondary surface whose URL is still /", async () => {
-  await page.evaluate(() => { window.__surface = "projects"; dispatchEvent(new PopStateEvent("popstate")); });
-  await expect(page.getByRole("heading", { name: "Projects", exact: true })).toBeVisible();
-  await press("Q");
-  await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
-  expect(await counts()).toMatchObject({ home: 1, newChat: 0, codex: 0 });
-});
-
-test("Alt+Q supports an icon-only Home button named by sr-only text", async () => {
-  await route("/projects");
-  await page.locator("#home").evaluate(el => {
-    el.removeAttribute("aria-label");
-    el.innerHTML = '<svg aria-hidden="true" width="20" height="20"></svg><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)">Home</span>';
-  });
-  try {
+test("Alt+Q goes back one history entry at a time and preserves Forward", async () => {
+  await route("/schedules");
+  await route("/c/fixture");
+  await route("/settings/account");
+  for (const [path, title] of [["c/fixture", "Conversation"], ["schedules", "Schedules"], ["", "Home"]]) {
+    await page.locator("main input, main textarea").focus();
     await press("Q");
-    await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
-    expect(await counts()).toMatchObject({ home: 1, newChat: 0 });
-  } finally {
-    await page.locator("#home").evaluate(el => { el.setAttribute("aria-label", "Home"); el.textContent = "Home"; });
+    await expect(page).toHaveURL(fixture.url + path);
+    await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+    expect(await page.evaluate(() => window.__actionDocument)).toBe(true);
+    expect(await getZoomFactor(app)).toBe(1.25);
+    await expect(page.locator("body")).toHaveCSS("font-family", "monospace");
   }
+  await page.goForward();
+  await expect(page).toHaveURL(fixture.url + "schedules");
+  expect(await counts()).toMatchObject({ home: 0, newChat: 0, codex: 0, back: 0, pageKeys: 0, submitted: 0 });
+});
+
+test("Alt+Q respects a blocking dialog and same-URL history on the home screen", async () => {
+  await route("/c/previous");
+  await route("/");
+  await page.evaluate(() => {
+    history.pushState({ sameURL: true }, "", "/");
+    document.body.insertAdjacentHTML("beforeend", '<div role="alertdialog">Confirm</div>');
+  });
+  await press("Q");
+  await page.waitForTimeout(150);
+  expect(await page.evaluate(() => history.state.sameURL)).toBe(true);
+  await page.getByRole("alertdialog").evaluate(el => el.remove());
+  await press("Q");
+  await page.waitForFunction(() => !history.state?.sameURL);
+  expect(page.url()).toBe(fixture.url);
+  await press("Q");
+  await expect(page).toHaveURL(fixture.url + "c/previous");
+  expect(await counts()).toMatchObject({ home: 0, newChat: 0, back: 0 });
 });
 
 test("Alt+X activates only Codex while typing", async () => {
@@ -183,6 +185,80 @@ test("the supplied Codex control is not lost when the site wraps its rail in mai
   } finally {
     await page.reload();
     await page.waitForFunction(() => Boolean(window.__specShellVimiumNavigation));
+  }
+});
+
+for (const state of ["available", "missing", "selected", "ignored"]) test(`Alt+X hides the product menu when Codex is ${state}`, async () => {
+  await page.evaluate(state => window.__installSwitcher(state), state);
+  try {
+    await press("X");
+    await page.waitForFunction(() => window.__switchFrames > 0 && !document.querySelector("[data-specshell-nav-trigger]"));
+    await navigationFinished();
+    expect(await page.evaluate(() => window.__switchFlash)).toBe(false);
+    if (state === "available") {
+      const product = page.locator("#product");
+      await expect(product).toHaveCSS("outline-style", "none");
+      await expect(product).toHaveCSS("box-shadow", "none");
+      await expect(page.getByRole("heading", { name: "Codex", exact: true })).toBeVisible();
+      await press("X");
+      await page.waitForTimeout(150);
+      await expect(page.locator("#product")).toHaveText("Codex");
+      await press("C");
+      await expect(page.locator("#product")).toHaveText("ChatGPT");
+      await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
+      await navigationFinished();
+      expect(await page.evaluate(() => window.__switchFrames > 0 && !window.__switchFlash)).toBe(true);
+      await expect(product).toHaveCSS("outline-style", "none");
+      await expect(product).toHaveCSS("box-shadow", "none");
+      await page.locator("#new-chat").focus();
+      await page.keyboard.press("Tab");
+      await expect(product).toBeFocused();
+      await expect(product).toHaveCSS("outline-style", "solid");
+      expect(await counts()).toMatchObject({ chatgpt: 1, pageKeys: 0 });
+    } else await expect(page.locator("textarea")).toBeVisible();
+    expect(await counts()).toMatchObject({ codex: Number(state === "available"), home: 0, newChat: 0, decoy: 0, submitted: 0 });
+  } finally {
+    await page.locator("#product").evaluate(el => el.remove());
+    await page.locator("#navigation-menu").evaluate(el => el.replaceChildren());
+  }
+});
+
+test("Alt+C selects even a checked ChatGPT row from Settings and Scheduled", async () => {
+  await page.evaluate(() => window.__installSwitcher("available"));
+  try {
+    for (const path of ["/settings/account", "/schedules"]) {
+      await route(path);
+      await page.locator("main input").focus();
+      await press("C");
+      await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
+      await navigationFinished();
+      expect(await page.evaluate(() => window.__switchFrames > 0 && !window.__switchFlash)).toBe(true);
+      expect(await counts()).toMatchObject({ chatgpt: 1, home: 0, codex: 0, back: 0, newChat: 0, submitted: 0 });
+    }
+  } finally {
+    await page.locator("#product").evaluate(el => el.remove());
+    await page.locator("#navigation-menu").evaluate(el => el.replaceChildren());
+  }
+});
+
+test("Alt+C and Alt+X ignore a static wordmark and an unrelated open menu", async () => {
+  await page.evaluate(() => {
+    document.getElementById("codex").hidden = true;
+    document.querySelector("#app-shell-sidebar").insertAdjacentHTML("afterbegin", '<svg data-action-decoy><title>ChatGPT</title></svg>');
+    const menu = document.getElementById("navigation-menu");
+    menu.innerHTML = '<button role="menuitem">ChatGPT</button><button role="menuitem">Codex</button>';
+    menu.hidden = false;
+    menu.onclick = document.querySelector("[data-action-decoy]").onclick = () => window.__actionCounts.decoy++;
+  });
+  try {
+    await press("C");
+    await page.waitForTimeout(150);
+    await press("X");
+    await page.waitForTimeout(150);
+    await expect(page.getByRole("menu")).toBeVisible();
+    expect(await counts()).toMatchObject({ codex: 0, newChat: 0, decoy: 0 });
+  } finally {
+    await page.locator("#navigation-menu").evaluate(el => { el.onclick = null; el.hidden = true; el.replaceChildren(); });
   }
 });
 
@@ -249,7 +325,7 @@ for (const path of ["/", "/settings/account", "/projects"]) test(`Alt+S invokes 
   } finally { page.off("request", request); }
 });
 
-for (const format of ["explore", "compact"]) for (const [key, name, heading] of [["Q", "home", "Home"], ["X", "codex", "Codex"], ["P", "projects", "Projects"], ["S", "schedule", "Schedules"]]) {
+for (const format of ["explore", "compact"]) for (const [key, name, heading] of [["X", "codex", "Codex"], ["P", "projects", "Projects"], ["S", "schedule", "Schedules"]]) {
   test(`Alt+${key} activates unpinned ${name} from the ${format} menu without changing pins or toggling Projects`, async () => {
     await route("/c/fixture");
     await page.evaluate(name => window.__setPinned(name, false), name);
@@ -268,6 +344,31 @@ for (const format of ["explore", "compact"]) for (const [key, name, heading] of 
     expect(await counts()).toMatchObject({ [name]: 1, projectsHeading: 0 });
   });
 }
+
+for (const opened of [false, true]) test(`Alt+S finds the separate sidebar More menu, initially open: ${opened}`, async () => {
+  await page.evaluate(() => {
+    window.__setPinned("schedule", false);
+    window.__menuFormat = "compact";
+    window.__menuDelay = 100;
+    document.querySelector("#app-shell-sidebar nav").prepend(document.querySelector("#more"));
+  });
+  try {
+    if (opened) {
+      await page.locator("#more").click();
+      await expect(page.getByRole("menuitem")).toBeVisible();
+      await page.evaluate(() => { window.__ringPainted = false; });
+    }
+    await press("S");
+    await expect(page.getByRole("heading", { name: "Schedules" })).toBeVisible();
+    await navigationFinished();
+    expect(await counts()).toMatchObject({ schedule: 1, decoy: 0 });
+    expect(await page.evaluate(() => window.__pins.schedule)).toBe(false);
+    if (!opened) {
+      expect(await page.evaluate(() => window.__menuFlashed)).toBe(false);
+      expect(await page.locator("#more").evaluate(el => el.matches(":hover"))).toBe(false);
+    }
+  } finally { await page.locator("#more").evaluate(el => document.querySelector("#new-chat").before(el)); }
+});
 
 for (const [key, id] of [["P", "projects"], ["S", "schedule"]]) {
   for (const state of ["absent", "hidden", "disabled", "aria-disabled", "covered", "dialog"]) test(`Alt+${key} preserves the view and draft when its sidebar control is ${state}, ignoring exact-name sidebar and main-content decoys`, async () => {
@@ -323,13 +424,68 @@ for (const [key, id] of [["P", "projects"], ["S", "schedule"]]) {
   });
 }
 
-for (const expanded of [false, true]) test(`Alt+P is a safe no-op when only the ${expanded ? "expanded" : "collapsed"} Projects heading is present`, async () => {
+test("Alt+P expands and collapses the clipped Projects list once per press", async () => {
+  await route("/c/fixture");
+  await page.locator("textarea").fill("Unsent draft");
+  await page.evaluate(() => {
+    document.querySelector("#projects").hidden = true;
+    window.__setPinned("schedule", false);
+    window.__menuFormat = "compact";
+    const nav = document.querySelector("#app-shell-sidebar nav");
+    nav.style.cssText = "max-height:100px;overflow:auto";
+    const group = document.createElement("div");
+    group.style.marginTop = "400px";
+    group.append(document.querySelector("#projects-heading"));
+    group.insertAdjacentHTML("beforeend", '<button aria-haspopup="menu">Options</button><button data-app-action-sidebar-project-create>New project</button>');
+    for (const el of group.querySelectorAll("button:not(#projects-heading)")) el.onclick = () => window.__actionCounts.decoy++;
+    nav.insertBefore(group, document.querySelector("#projects-list"));
+  });
+  try {
+    const heading = page.locator("#projects-heading");
+    await expect(heading).not.toBeInViewport();
+    for (const expanded of [true, false]) {
+      await press("P");
+      await expect(heading).toHaveAttribute("aria-expanded", String(expanded));
+      await expect(heading).toBeInViewport();
+      await press("P", { repeat: true });
+      await expect(page.locator("#projects-list")).toBeVisible({ visible: expanded });
+      await expectNoButtonRing();
+      await page.locator("textarea").focus();
+    }
+    expect(await counts()).toMatchObject({ projects: 0, projectsHeading: 2, schedule: 0, decoy: 0, submitted: 0 });
+    await expect(page.locator("textarea")).toHaveValue("Unsent draft");
+    await clickMenuItem(app, "Vimium-Style Navigation", { checked: true });
+    await page.waitForFunction(() => window.__specShellVimiumNavigation.isEnabled());
+    await page.keyboard.press("Escape");
+    await expect(page.locator("textarea")).not.toBeFocused();
+    await page.keyboard.press("f");
+    await expect(page.locator(overlay)).toBeVisible();
+    const code = await heading.evaluate(button => {
+      const rect = button.getBoundingClientRect();
+      return [...document.querySelectorAll("[data-hint-code]")].find(marker =>
+        Math.abs(parseFloat(marker.style.left) - rect.left - 4) < 3 &&
+        Math.abs(parseFloat(marker.style.top) - rect.top - 4) < 3)?.dataset.hintCode;
+    });
+    expect(code).toBeTruthy();
+    await page.keyboard.type(code);
+    await expect(heading).toBeFocused();
+    await expect(heading).toHaveCSS("outline-style", "solid");
+  } finally {
+    await clickMenuItem(app, "Vimium-Style Navigation", { checked: false });
+    await page.reload();
+    await page.waitForFunction(() => window.__specShellVimiumNavigation);
+  }
+});
+
+for (const expanded of [false, true]) test(`Alt+P ignores an unverified ${expanded ? "expanded" : "collapsed"} Projects heading`, async () => {
   await route("/c/fixture");
   if (expanded) {
     await page.locator("#projects-heading").click();
     await page.evaluate(() => { window.__actionCounts.projectsHeading = 0; });
   }
   await page.locator("textarea").fill("Keep this draft when Projects navigation is absent");
+  // The manual setup click above is allowed to show focus.
+  await page.evaluate(() => { window.__ringPainted = false; });
   const originalUrl = page.url();
   const control = await page.locator("#projects").elementHandle();
   try {
@@ -410,7 +566,7 @@ for (const path of ["/settings/account", "/projects", "/tasks"]) test(`Ctrl+T op
   expect(await counts()).toMatchObject({ home: 0, newChat: 1, temporary: 1, back: 0 });
 });
 
-for (const key of ["Q", "X", "P", "S", "T"]) test(`${key} ignores auto-repeat and additional modifiers`, async () => {
+for (const key of ["Q", "X", "C", "P", "S", "T"]) test(`${key} ignores auto-repeat and additional modifiers`, async () => {
   await route("/settings/account");
   const base = key === "T" ? "control" : "alt";
   const extra = key === "T" ? "alt" : "control";
@@ -447,7 +603,7 @@ test("new shortcuts also work with Vimium and an active hint overlay", async () 
     await page.keyboard.press("f");
     await expect(page.locator(overlay)).toBeVisible();
     await press("Q");
-    await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Temporary chat", exact: true })).toBeVisible();
     await expect(page.locator(overlay)).toHaveCount(0);
   } finally { await clickMenuItem(app, "Vimium-Style Navigation", { checked: false }); }
 });
@@ -474,12 +630,13 @@ for (const [key, action] of [["P", "projects"], ["S", "schedule"]]) test(`Alt+${
   } finally { await clickMenuItem(app, "Vimium-Style Navigation", { checked: false }); }
 });
 
-for (const key of ["Q", "X", "T"]) test(`${key} preserves website confirmation and cancellation`, async () => {
+for (const key of ["X", "T"]) test(`${key} preserves website confirmation and cancellation`, async () => {
   await route(key === "T" ? "/?temporary-chat=true" : "/c/fixture");
   await page.locator("textarea").fill("Do not discard");
   await page.evaluate(() => { window.__requireConfirmation = true; });
   await press(key);
   await expect(page.getByRole("alertdialog")).toBeVisible();
+  await expect(page.locator("#cancel")).toBeFocused();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(page.locator("textarea")).toHaveValue("Do not discard");
   await page.waitForTimeout(200);
@@ -497,6 +654,7 @@ for (const [key, action] of [["P", "projects"], ["S", "schedule"]]) test(`Alt+${
   await page.evaluate(() => { window.__requireConfirmation = true; });
   await press(key);
   await expect(page.getByRole("alertdialog")).toBeVisible();
+  await expect(page.locator("#cancel")).toBeFocused();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(page.locator("textarea")).toHaveValue("Do not discard");
   await expect(page.getByRole("heading", { name: "Conversation", exact: true })).toBeVisible();
@@ -541,7 +699,7 @@ for (const setting of ["__temporaryUnavailable", "__temporaryDisabled"]) test(`u
 });
 
 test("page shortcuts are neither registered globally nor intercepted on another origin", async () => {
-  expect(await app.evaluate(({ globalShortcut }) => ["Alt+Q", "Alt+X", "Alt+P", "Alt+S", "Control+T"].map(key => globalShortcut.isRegistered(key)))).toEqual([false, false, false, false, false]);
+  expect(await app.evaluate(({ globalShortcut }) => ["Alt+Q", "Alt+X", "Alt+C", "Alt+P", "Alt+S", "Control+T"].map(key => globalShortcut.isRegistered(key)))).toEqual([false, false, false, false, false, false]);
   await page.goto(fixture.altUrl);
   await app.evaluate(({ BrowserWindow }) => {
     const window = BrowserWindow.getAllWindows()[0];
@@ -549,7 +707,7 @@ test("page shortcuts are neither registered globally nor intercepted on another 
     window.webContents.focus();
   });
   await page.waitForFunction(() => document.hasFocus());
-  for (const [index, key] of ["Q", "X", "P", "S", "T"].entries()) {
+  for (const [index, key] of ["Q", "X", "C", "P", "S", "T"].entries()) {
     const prevented = await app.evaluate(({ BrowserWindow }, key) => new Promise(resolve => {
       const wc = BrowserWindow.getAllWindows()[0].webContents;
       wc.once("before-input-event", event => resolve(event.defaultPrevented));
@@ -562,8 +720,14 @@ test("page shortcuts are neither registered globally nor intercepted on another 
     // sending the next chord rather than only observing before-input-event.
     await expect.poll(counts).toMatchObject({ pageKeys: index + 1 });
   }
-  await expect.poll(counts).toMatchObject({ home: 0, codex: 0, projects: 0, projectsHeading: 0, schedule: 0, newChat: 0, temporary: 0, pageKeys: 5 });
+  await expect.poll(counts).toMatchObject({ home: 0, codex: 0, projects: 0, projectsHeading: 0, schedule: 0, newChat: 0, temporary: 0, pageKeys: 6 });
   await page.goto(fixture.url);
+  await page.locator("textarea").fill("Stay here");
+  await press("Q");
+  await page.waitForTimeout(150);
+  expect(page.url()).toBe(fixture.url);
+  await expect(page.locator("textarea")).toHaveValue("Stay here");
+  expect(await readExternalOpens(app)).toEqual([]);
 });
 
 for (const [path, mode, count] of [["/settings/account", "f", 27], ["/projects", "F", 53], ["/tasks", "f", 53]]) test(`busy ${path} return hint activates exactly once with ${mode}`, async () => {
@@ -591,21 +755,29 @@ for (const [path, mode, count] of [["/settings/account", "f", 27], ["/projects",
   } finally { await clickMenuItem(app, "Vimium-Style Navigation", { checked: false }); }
 });
 
-test("all five remapped page actions replace their old keys, remain local and consume repeats", async () => {
+test("all remapped page actions replace their old keys, remain local and consume repeats", async () => {
   const actions = [
     ["home", "1", "Q", ["alt"], "Home"],
     ["codex", "2", "X", ["alt"], "Codex"],
     ["projects", "3", "P", ["alt"], "Projects"],
     ["schedule", "4", "S", ["alt"], "Schedules"],
     ["temporary", "5", "T", ["control"], "Temporary chat"],
+    ["chatgpt", "6", "C", ["alt"], "Home"],
   ];
   const shortcuts = Object.fromEntries(actions.map(([action, key]) => [action, `Control+Alt+${key}`]));
   await restartWithShortcuts(shortcuts);
-  expect(await app.evaluate(({ globalShortcut }, keys) => keys.map(key => globalShortcut.isRegistered(key)), Object.values(shortcuts))).toEqual([false, false, false, false, false]);
+  expect(await app.evaluate(({ globalShortcut }, keys) => keys.map(key => globalShortcut.isRegistered(key)), Object.values(shortcuts))).toEqual([false, false, false, false, false, false]);
   let documents = 0;
   page.on("request", request => { if (request.resourceType() === "document") documents++; });
   for (const [action, key, oldKey, oldModifiers, heading] of actions) {
-    await route(action === "home" ? "/projects" : "/");
+    await route(action === "home" || action === "chatgpt" ? "/projects" : "/");
+    if (action === "chatgpt") await page.evaluate(() => window.__installSwitcher("available"));
+    if (["codex", "projects", "schedule", "temporary"].includes(action)) {
+      await page.locator(`#${action}`).evaluate(button => {
+        button.addEventListener("click", () => button.focus(), { once: true, capture: true });
+        if (button.id === "temporary") window.__transitionDelay = 80;
+      });
+    }
     await page.locator("main input, main textarea").focus();
     expect(await press(oldKey, { modifiers: oldModifiers })).toBe(false);
     await expect.poll(counts).toMatchObject({ pageKeys: 1 });
@@ -615,11 +787,13 @@ test("all five remapped page actions replace their old keys, remain local and co
     expect(await counts()).toMatchObject({ home: 0, codex: 0, projects: 0, schedule: 0, temporary: 0 });
     expect(await press(key, { modifiers: ["control", "alt"] })).toBe(true);
     await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+    if (action === "chatgpt") await navigationFinished();
+    else await expectNoButtonRing();
     expect(await press(key, { modifiers: ["control", "alt"], repeat: true })).toBe(true);
     await page.waitForTimeout(150);
     expect(await counts()).toEqual({
       home: 0, codex: 0, projects: 0, projectsHeading: 0, schedule: 0, newChat: 0,
-      temporary: 0, back: 0, pageKeys: 1, submitted: 0, decoy: 0, [action]: 1,
+      temporary: 0, back: 0, pageKeys: 1, submitted: 0, decoy: 0, [action]: action === "home" ? 0 : 1,
     });
     expect(await page.evaluate(() => window.__actionDocument)).toBe(true);
     expect(await getZoomFactor(app)).toBe(1.25);
@@ -638,7 +812,7 @@ test("all five remapped page actions replace their old keys, remain local and co
   await page.goto(fixture.url);
 });
 
-test("a valid Home/Projects swap assigns each former key to its new action", async () => {
+test("a valid Back/Projects swap assigns each former key to its new action", async () => {
   await restartWithShortcuts({ home: "Alt+P", projects: "Alt+Q" });
   expect(profile.readSettings().shortcuts).toMatchObject({ home: "Alt+P", projects: "Alt+Q" });
   await route("/");
@@ -647,7 +821,7 @@ test("a valid Home/Projects swap assigns each former key to its new action", asy
   expect(await counts()).toMatchObject({ projects: 1, home: 0, projectsHeading: 0 });
   expect(await press("P")).toBe(true);
   await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
-  expect(await counts()).toMatchObject({ projects: 1, home: 1, newChat: 0, pageKeys: 0 });
+  expect(await counts()).toMatchObject({ projects: 1, home: 0, newChat: 0, pageKeys: 0 });
 });
 
 test("an implicit shifted-punctuation page binding consumes native input and repeats", async () => {

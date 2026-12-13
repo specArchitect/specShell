@@ -127,8 +127,8 @@ test("runtime discovery reuses actual user or system deployment locations withou
   assert.throws(() => manifestValue(manifest, "app-id"), /missing release manifest/);
 });
 
-test("default checks bind all seven independent shortcuts and keep show/hide separate", () => {
-  const settings = { shortcuts: { newWindow: "Control+N", settings: "Control+,", home: "Alt+Q", codex: "Alt+X",
+test("default checks bind all eight independent shortcuts and keep show/hide separate", () => {
+  const settings = { shortcuts: { newWindow: "Control+N", settings: "Control+,", home: "Alt+Q", codex: "Alt+X", chatgpt: "Alt+C",
     projects: "Alt+P", schedule: "Alt+S", temporary: "Control+T" },
     showShortcut: "CommandOrControl+Shift+Space", spellCheckEnabled: false, zoomFactor: 1,
     vimiumNavigationEnabled: true, userAgentMode: "browser", trustedNavigationHosts: [] };

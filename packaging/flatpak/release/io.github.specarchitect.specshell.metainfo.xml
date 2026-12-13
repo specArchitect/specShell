@@ -17,6 +17,11 @@
   <url type="homepage">https://github.com/specArchitect/specShell</url>
   <url type="bugtracker">https://github.com/specArchitect/specShell/issues</url>
   <releases>
+    <release version="2.2.1" date="2026-12-13">
+      <description>
+        <p>Go back with Alt+Q, return to ChatGPT with Alt+C and switch to Codex with Alt+X. Alt+P toggles the Projects list and Alt+S opens Scheduled. The updated example stylesheet squares dot message bubbles.</p>
+      </description>
+    </release>
     <release version="2.2.0" date="2026-12-12">
       <description>
         <p>Read included licenses and third-party notices offline in the Flatpak. The legal guide links to the original sources and explains copyright and artwork rights.</p>

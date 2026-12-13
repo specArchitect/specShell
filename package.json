@@ -1,7 +1,7 @@
 {
   "name": "specshell",
   "productName": "specShell",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "description": "Unofficial desktop client for ChatGPT",
   "homepage": "https://github.com/specArchitect/specShell",
   "main": "main.js",

@@ -22,7 +22,7 @@ test("custom window-local shortcuts and shared windows operate the real signed-i
   // defaults/parser. The helper owns its corresponding explicit input events.
   const shortcuts = {
     newWindow: "Control+Alt+N", settings: "Control+Alt+,", home: "Control+Alt+H",
-    codex: "Control+Alt+X", projects: "Control+Alt+P", schedule: "Control+Alt+S",
+    codex: "Control+Alt+X", chatgpt: "Alt+C", projects: "Alt+P", schedule: "Control+Alt+S",
     temporary: "Control+Alt+T",
   };
   try {
@@ -47,16 +47,17 @@ test("custom window-local shortcuts and shared windows operate the real signed-i
     // Include only structural reports and known fixed categories in failures;
     // the result scratch is removed even when an assertion throws.
     const categories = new Set([
-      "projects", "schedule", "verified", "unavailable", "failed", "browser", "native",
+      "projects", "schedule", "codex", "chat", "settings", "back", "home", "browser", "native",
+      "direct", "more", "section", "product", "unavailable",
       "audit-timeout", "audit-failed", "site-challenge", "sign-in-required", "composer-unavailable",
       "user-agent-identity-mismatch", "new-chat-reset-unavailable", "settings-not-rendered",
     ]);
     const diagnostic = `Debugger-free live audit: ${JSON.stringify({
       error: result.error, userAgent: result.userAgent, newWindowMenu: result.newWindowMenu,
-      newWindow: result.newWindow, sidebarNavigation: result.sidebarNavigation,
+      newWindow: result.newWindow, stage: result.stage, sidebarNavigation: result.sidebarNavigation, back: result.back,
       windowClose: result.windowClose, shutdown: result.shutdown,
     }, (_key, value) => typeof value === "string" && !categories.has(value) ? undefined : value)}`;
-    expect(result, `Settings must actually render; a changed URL alone is not success. ${JSON.stringify({ error: result.error, routeEvents: result.routeEvents, backHistoryLength: result.backHistoryLength })}`).toMatchObject({
+    expect(result, `Settings must actually render; a changed URL alone is not success. ${JSON.stringify({ error: result.error, routeEvents: result.routeEvents })}`).toMatchObject({
       menu: true, checks: [{ mode: "shortcut", settingsReady: true }, { mode: "menu", settingsReady: true }],
     });
     expect(result.error, diagnostic).toBeUndefined();
@@ -85,18 +86,6 @@ test("custom window-local shortcuts and shared windows operate the real signed-i
       expect(action.zoomPreserved, action.name).toBe(true);
       expect(action.fontPreserved, action.name).toBe(true);
     }
-    expect(result.navigation.map(check => check.name)).toEqual(["home", "codex"]);
-    for (const check of result.navigation) {
-      if (check.available) expect(check.clicks, check.name).toBe(1);
-      else {
-        expect(check.unchanged, `${check.name} is unavailable in this account variant; no substitute action`).toBe(true);
-        test.info().annotations.push({ type: "live-control-unavailable", description: `${check.name}: available-control flow not verified` });
-        console.warn(`Live ${check.name} control unavailable; available-control flow not verified.`);
-      }
-      expect(check.sameDocument).toBe(true);
-      expect(check.fontPreserved).toBe(true);
-      expect(check.zoomPreserved).toBe(true);
-    }
     expect(result.hintReturns).toHaveLength(2);
     for (const hint of result.hintReturns) {
       if (!hint.available) continue;
@@ -110,21 +99,44 @@ test("custom window-local shortcuts and shared windows operate the real signed-i
       security: { contextIsolation: true, nodeIntegration: false, sandbox: true, processHidden: true, requireHidden: true, debuggerDetached: true },
       identity: { appFallbackMatches: true, windowMatches: true, sessionMatches: true, navigatorMatches: true },
     });
-    expect(result.sidebarNavigation.map(check => check.name), diagnostic).toEqual(["projects", "schedule"]);
+    const preserved = { documentPreserved: true, fontPreserved: true, zoomPreserved: true };
+    expect(result.back.map(step => step.view), diagnostic).toEqual(["chat", "schedule", "home"]);
+    for (const step of result.back) {
+      expect(step, diagnostic).toMatchObject({
+        rendered: true, steps: 1, forward: true, lengthPreserved: true, clicks: 0, source: preserved, primary: unchanged,
+      });
+    }
+    expect(result.back[2].source, diagnostic).toEqual(unchanged);
+    expect(result.sidebarNavigation.map(check => check.name), diagnostic).toEqual(["schedule", "projects", "codex"]);
     for (const check of result.sidebarNavigation) {
       expect(check.primary, `${check.name} must not change the other window. ${diagnostic}`).toEqual(unchanged);
-      expect(check.source, diagnostic).toMatchObject({ documentPreserved: true, fontPreserved: true, zoomPreserved: true });
-      if (!check.available) {
-        expect(check.status, diagnostic).toBe("unavailable");
-        expect(check.clicks, diagnostic).toBe(0);
-        expect(check.headingClicks, diagnostic).toBe(0);
-        expect(check.source, `${check.name} unavailable; no substitute action. ${diagnostic}`).toEqual(unchanged);
-        test.info().annotations.push({ type: "live-control-unavailable", description: `${check.name}: available-control flow not verified` });
-        console.warn(`Live ${check.name} control unavailable; available-control flow not verified.`);
-        continue;
-      }
-      expect(check, diagnostic).toMatchObject({ status: "verified", surfaceReady: true });
-      expect(check, diagnostic).toMatchObject({ clicks: 1, headingClicks: 0 });
+      expect(check, diagnostic).toMatchObject({ source: preserved, menuClosed: true, buttonRing: false });
+    }
+    const [schedule, projects, codex] = result.sidebarNavigation;
+    expect(["more", "direct"]).toContain(schedule.variant);
+    expect(schedule, diagnostic).toMatchObject({ advanced: true, surfaceReady: true, clicks: 1, headingClicks: 0, otherClicks: 0 });
+    if (projects.variant === "section") {
+      expect(projects, diagnostic).toMatchObject({
+        source: unchanged, clicks: 0, otherClicks: 0, headingClicks: 2,
+        transitions: [!projects.wasExpanded, projects.wasExpanded].map(expanded => ({ expanded, visible: true, closed: true })),
+      });
+      console.log("Live Alt+P: " + [projects.wasExpanded, ...projects.transitions.map(state => state.expanded)]
+        .map(expanded => expanded ? "expanded" : "collapsed").join(" → "));
+    } else {
+      expect(["more", "direct"]).toContain(projects.variant);
+      expect(projects, diagnostic).toMatchObject({ surfaceReady: true, clicks: 1, headingClicks: 0, otherClicks: 0 });
+    }
+    if (codex.variant === "unavailable") {
+      expect(codex, diagnostic).toMatchObject({
+        direct: false, product: false, inMore: false, available: false, switched: false,
+        clicks: 0, headingClicks: 0, otherClicks: 0, source: unchanged,
+      });
+      test.info().annotations.push({ type: "live-control-unavailable", description: "Codex: product switch not verified" });
+      console.warn("Live product menu unavailable; Alt+X and Alt+C switching not verified.");
+    } else {
+      expect(["more", "direct", "product"]).toContain(codex.variant);
+      expect(codex, "A click alone does not prove a switch to Codex. " + diagnostic).toMatchObject({ switched: true, clicks: 1, headingClicks: 0 });
+      if (codex.product) expect(result.returnedToChat, diagnostic).toBe(true);
     }
     expect(result.windowClose, diagnostic).toEqual({ extraClosed: true, extraDestroyed: true, remaining: 1, primaryAuthenticated: true, primary: unchanged });
     expect(result.shutdown, diagnostic).toEqual({ primaryDestroyed: true, remaining: 0 });

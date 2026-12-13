@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.2.1] - 2026-12-13
+
+### Added
+
+- `Alt+C` selects regular ChatGPT from any view through the product menu.
+
+### Changed
+
+- `Alt+Q` now goes back one entry in the current window's ChatGPT history instead of opening Home. Custom `shortcuts.home` bindings also use Back.
+
+### Fixed
+
+- `Alt+X` switches directly to Codex through the ChatGPT product menu when available.
+- `Alt+P` expands and collapses the sidebar Projects list. `Alt+S` finds Scheduled under More.
+- Standard shortcuts no longer leave a blue outline on buttons. Vimium and Tab still show which control has focus.
+- The example stylesheet now squares incoming and outgoing dot message bubbles. Merge or recopy the example and restart specShell to apply it.
+
 ## [2.2.0] - 2026-12-12
 
 ### Added
