@@ -182,6 +182,21 @@ function inspectSidebarNavigation(action, prepare, cleanup) {
     otherClicks: audit?.otherClicks || 0, buttonRing: audit?.buttonRing, surfaceReady };
 }
 
+function inspectComposerModes(restore) {
+  const choices = [...document.querySelectorAll('button[aria-pressed]')].filter(el =>
+    el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+    !el.closest('nav,aside,article,[role="dialog"],[aria-hidden="true"]'));
+  const chat = choices.find(el => el.textContent.trim() === "Chat");
+  const work = choices.find(el => el.textContent.trim() === "Work");
+  const group = chat?.closest('[role="group"]');
+  if (!work || !group?.contains(work) || chat.disabled || work.disabled) return null;
+  const selected = [chat, work].filter(el => el.getAttribute("aria-pressed") === "true");
+  if (selected.length !== 1) return null;
+  const active = selected[0] === work;
+  if (typeof restore === "boolean" && active !== restore) (restore ? work : chat).click();
+  return active;
+}
+
 async function auditNavigation(extra, press, waitFor, preserved, primary) {
   const wc = extra.webContents;
   const history = wc.navigationHistory;
@@ -227,6 +242,24 @@ async function auditNavigation(extra, press, waitFor, preserved, primary) {
   const record = async (name, variant, outcome) => {
     result.sidebarNavigation.push({ name, variant, ...outcome, source: await source(), primary: await primary() });
   };
+
+  result.stage = "modes";
+  const mode = (restore = null) => wc.executeJavaScript(`(${inspectComposerModes})(${restore})`);
+  const original = await until(mode, current => current !== null);
+  result.modes = { available: original !== null, transitions: [] };
+  if (original !== null) {
+    try {
+      for (const expected of [!original, original]) {
+        await press("N", ["alt"], extra);
+        const selected = await until(mode, current => current === expected);
+        if (selected !== expected) throw new Error("mode-transition-failed");
+        result.modes.transitions.push(selected);
+      }
+    } finally {
+      await mode(original);
+      if (await until(mode, current => current === original) !== original) throw new Error("mode-restore-failed");
+    }
+  }
 
   // Exercise a cold, closed More menu before inspecting its contents manually.
   // The actual Scheduled surface is mandatory, even if discovery missed a row.

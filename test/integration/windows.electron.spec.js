@@ -298,6 +298,12 @@ for (const [binding, key, modifiers, showShortcut] of [
     const extraId = await windowId(app, extraPage);
     await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow()?.id)).toBe(extraId);
     expect(await windowCount(app)).toBe(2);
+    if (binding === "Control+N") {
+      await extraPage.evaluate(() => window.__enableModes());
+      await press(app, extraId, "N", { modifiers: ["alt"] });
+      await expect(extraPage.locator("h1")).toHaveText("Work");
+      await expect(page.locator("textarea")).toHaveValue("Keep typing here");
+    }
     await focus(app, id);
     expect(await press(app, id, key, { modifiers, repeat: true })).toBe(true);
     const additional = ["shift", "alt", "meta"].filter(modifier => !modifiers.includes(modifier));

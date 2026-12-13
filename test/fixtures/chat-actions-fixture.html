@@ -27,6 +27,19 @@
     requestAnimationFrame(frame);
   }, true);
   const temporary = () => new URL(location.href).searchParams.get("temporary-chat") === "true";
+  window.__enableModes = () => {
+    window.__modes = { newChat: 0, switched: 0 };
+    render();
+  };
+  // Model ChatGPT's own configured New Chat binding, including the reset
+  // to Chat when invoked again on the new-chat screen.
+  window.addEventListener("keydown", event => {
+    if (!window.__modes || !event.altKey || event.key.toLowerCase() !== "n" ||
+        event.ctrlKey || event.shiftKey || event.metaKey || event.isComposing || event.repeat) return;
+    event.preventDefault();
+    window.__modes.newChat++;
+    document.getElementById("new-chat").click();
+  }, true);
   function route(target) {
     history.pushState(history.state, "", target);
     render();
@@ -50,6 +63,19 @@
       ? `<header><button id="temporary" aria-label="${temporary() ? "Turn off temporary chat" : "Temporary chat"}" ${window.__temporaryDisabled ? "disabled" : ""}>${temporary() ? "Turn off" : "Temporary chat"}</button></header><h1>${temporary() ? "Temporary chat" : location.pathname === "/" ? "Home" : "Conversation"}</h1><form data-chatgpt-composer><textarea id="prompt-textarea" aria-label="Message"></textarea></form>`
       : `<h1>${window.__surface === "schedules" ? "Schedules" : location.pathname.startsWith("/settings") ? "Settings" : location.pathname.startsWith("/projects") || window.__surface === "projects" ? "Projects" : location.pathname === "/codex" ? "Codex" : "Schedules"}</h1><input id="view-input" aria-label="View input">`;
     if (window.__temporaryUnavailable) document.querySelector("#temporary")?.remove();
+    if (window.__modes && chat && location.pathname === "/") {
+      view.querySelector("header").insertAdjacentHTML("afterbegin", `<div role="group" aria-label="Composer mode" style="display:flex;justify-content:center;gap:40px">
+        <button type="button" aria-pressed="true">Chat</button>
+        <button type="button" aria-pressed="false"><span>Work</span></button></div>`);
+      for (const button of view.querySelectorAll("[aria-pressed]")) button.onclick = () => {
+        window.__modes.switched++;
+        button.focus();
+        transition(() => {
+          for (const choice of view.querySelectorAll("[aria-pressed]")) choice.setAttribute("aria-pressed", String(choice === button));
+          view.querySelector("h1").textContent = button.textContent.trim() === "Work" ? "Work" : "Home";
+        });
+      };
+    }
     document.querySelector("#temporary")?.addEventListener("click", () => {
       window.__actionCounts.temporary++;
       const target = temporary() ? "/" : "/?temporary-chat=true";

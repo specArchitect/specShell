@@ -66,6 +66,7 @@ assert.ok(sidebarStart >= 0 && sidebarEnd > sidebarStart);
 
 for (const [action, placement] of [["projects", "rail"], ["projects", "menu"], ["projects", "heading"], ["schedule", "rail"]]) test(`live ${action} audit recognizes ${placement} without substituting a section toggle`, () => {
   const listeners = new Set();
+  const frames = new Set();
   const rect = { width: 100, height: 30, top: 10, left: 10, bottom: 40, right: 110 };
   let destinationVisible = false;
   const destination = action === "projects" ? "builtin:projects" : "builtin:automations";
@@ -82,6 +83,8 @@ for (const [action, placement] of [["projects", "rail"], ["projects", "menu"], [
     showDestination();
     [before, inspectSidebarNavigation(${JSON.stringify(action)}, false, true)]`, {
     window: {}, innerHeight: 800, innerWidth: 1280,
+    requestAnimationFrame: callback => { frames.add(callback); return callback; },
+    cancelAnimationFrame: callback => frames.delete(callback),
     showDestination: () => { destinationVisible = true; },
     getComputedStyle: () => ({ display: "block", visibility: "visible", opacity: "1" }),
     document: { querySelectorAll: query => query.includes("data-app-navigation-rail") ? [control]
@@ -92,6 +95,7 @@ for (const [action, placement] of [["projects", "rail"], ["projects", "menu"], [
   assert.equal(reports[0].surfaceReady, false);
   assert.equal(reports[1].surfaceReady, placement !== "heading");
   assert.equal(listeners.size, 0, "The audit removes all temporary control listeners.");
+  assert.equal(frames.size, 0, "The audit cancels its focus check after navigation.");
 });
 
 const resetStart = settingsSource.indexOf('        if (mode === "menu") {');

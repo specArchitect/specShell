@@ -110,6 +110,106 @@ test.beforeEach(async () => {
   await route("/");
 });
 
+test("Alt+N reaches site New Chat first, then toggles Chat → Work → Chat while typing", async () => {
+  await route("/c/fixture");
+  await page.evaluate(() => window.__enableModes());
+  try {
+    const pressN = () => press("N", { modifiers: ["alt"] });
+    await pressN();
+    const active = page.locator('[aria-label="Composer mode"] [aria-pressed="true"]');
+    await expect(active).toHaveText("Chat");
+    await page.locator("textarea").fill("Keep this draft");
+    for (const mode of ["Work", "Chat"]) {
+      await pressN();
+      await expect(active).toHaveText(mode);
+      await expect(page.locator("h1")).toHaveText(mode === "Work" ? "Work" : "Home");
+      await expect(page.locator("textarea")).toHaveValue("Keep this draft");
+      await expect(page.locator("textarea")).toBeFocused();
+      await expectNoButtonRing();
+    }
+    expect(await page.evaluate(() => window.__modes)).toEqual({ newChat: 1, switched: 2 });
+    expect(await counts()).toMatchObject({ newChat: 1, submitted: 0, codex: 0 });
+  } finally { await page.evaluate(() => delete window.__modes); }
+});
+
+test("Alt+N follows manual selection, ignores repeats and preserves Vimium, Tab and confirmation focus", async () => {
+  await clickMenuItem(app, "Vimium-Style Navigation", { checked: true });
+  try {
+    await page.waitForFunction(() => window.__specShellVimiumNavigation.isEnabled());
+    await page.evaluate(() => window.__enableModes());
+    const chat = page.getByRole("button", { name: "Chat", exact: true });
+    const work = page.getByRole("button", { name: "Work", exact: true });
+    await work.click();
+    await expect(work).toHaveAttribute("aria-pressed", "true");
+    await page.locator("textarea").focus();
+    await page.evaluate(() => { window.__ringPainted = false; });
+    await press("N", { modifiers: ["alt"] });
+    await expect(chat).toHaveAttribute("aria-pressed", "true");
+    await press("N", { modifiers: ["alt"], repeat: true });
+    await press("N", { modifiers: ["alt", "shift"] });
+    await page.evaluate(() => document.dispatchEvent(new KeyboardEvent("keydown", {
+      key: "n", altKey: true, isComposing: true, bubbles: true,
+    })));
+    await expectNoButtonRing();
+    expect(await page.evaluate(() => window.__modes)).toEqual({ newChat: 0, switched: 2 });
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("f");
+    await expect(page.locator(overlay)).toBeVisible();
+    const code = await chat.evaluate(button => {
+      const rect = button.getBoundingClientRect();
+      return [...document.querySelectorAll("[data-hint-code]")].find(marker =>
+        Math.abs(parseFloat(marker.style.left) - rect.left - 4) < 3 &&
+        Math.abs(parseFloat(marker.style.top) - rect.top - 4) < 3)?.dataset.hintCode;
+    });
+    expect(code).toBeTruthy();
+    await page.keyboard.type(code);
+    await expect(chat).toBeFocused();
+    await expect(chat).toHaveCSS("outline-style", "solid");
+    await page.keyboard.press("Tab");
+    await expect(work).toBeFocused();
+    await expect(work).toHaveCSS("outline-style", "solid");
+    await page.locator("textarea").fill("Unsaved");
+    await page.evaluate(() => { window.__requireConfirmation = true; });
+    await press("N", { modifiers: ["alt"] });
+    await expect(page.locator("#cancel")).toBeFocused();
+    await page.locator("#cancel").click();
+    await expect(chat).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("textarea")).toHaveValue("Unsaved");
+  } finally {
+    await page.evaluate(() => delete window.__modes);
+    await clickMenuItem(app, "Vimium-Style Navigation", { checked: false });
+  }
+});
+
+test("Alt+N stays with the site when the switch is hidden, unusable, ambiguous or unrelated", async () => {
+  try {
+    for (const variant of ["hidden", "locked", "disabled", "covered", "ambiguous", "sidebar", "dialog"]) {
+      await page.evaluate(variant => {
+        window.__enableModes();
+        const group = document.querySelector('[aria-label="Composer mode"]');
+        const work = group.lastElementChild;
+        if (variant === "hidden") group.style.display = "none";
+        if (variant === "locked") work.insertAdjacentHTML("beforeend", '<span class="sr-only">Requires upgrade</span>');
+        if (variant === "disabled") work.disabled = true;
+        if (variant === "covered") work.style.pointerEvents = "none";
+        if (variant === "ambiguous") work.setAttribute("aria-pressed", "true");
+        if (variant === "sidebar") {
+          const nav = document.createElement("nav");
+          group.replaceWith(nav);
+          nav.append(group);
+        }
+        if (variant === "dialog") document.querySelector("main").insertAdjacentHTML("beforeend", '<div role="dialog">Blocking dialog</div>');
+      }, variant);
+      await press("N", { modifiers: ["alt"] });
+      await expect.poll(() => page.evaluate(() => window.__modes), { message: variant }).toEqual({ newChat: 1, switched: 0 });
+    }
+    await page.goto(fixture.altUrl);
+    await page.evaluate(() => window.__enableModes());
+    await press("N", { modifiers: ["alt"] });
+    await expect.poll(() => page.evaluate(() => window.__modes)).toEqual({ newChat: 1, switched: 0 });
+  } finally { await page.goto(fixture.url); }
+});
+
 test("Alt+Q with no previous entry preserves a draft", async () => {
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.navigationHistory.clear());
   await page.locator("textarea").fill("Unsent fixture draft");
@@ -810,6 +910,14 @@ test("all remapped page actions replace their old keys, remain local and consume
   for (const [, key] of actions) expect(await press(key, { modifiers: ["control", "alt"] })).toBe(false);
   expect(await counts()).toMatchObject({ home: 0, codex: 0, projects: 0, schedule: 0, temporary: 0, submitted: 0 });
   await page.goto(fixture.url);
+});
+
+test("an explicit specShell Alt+N remap takes priority over both site actions", async () => {
+  await restartWithShortcuts({ projects: "Alt+N" });
+  await page.evaluate(() => window.__enableModes());
+  expect(await press("N", { modifiers: ["alt"] })).toBe(true);
+  await expect(page.locator("h1")).toHaveText("Projects");
+  expect(await page.evaluate(() => window.__modes)).toEqual({ newChat: 0, switched: 0 });
 });
 
 test("a valid Back/Projects swap assigns each former key to its new action", async () => {

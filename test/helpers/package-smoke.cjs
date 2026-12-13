@@ -204,6 +204,7 @@ async function fixtureServer(root) {
     window.__menuFormat = 'compact'; window.__menuDelay = 150;
     window.addEventListener("popstate", () => {
       if (location.pathname !== "/settings/account") return;
+      window.__enableModes();
       window.__installSwitcher("available");
       document.getElementById("more").hidden = true;
       document.getElementById("projects-heading").insertAdjacentHTML("afterend", '<button data-app-action-sidebar-project-create>+</button>');
@@ -216,6 +217,7 @@ async function fixtureServer(root) {
       masked:window.__menuMaskObserved === true, switchHidden:window.__switchFrames > 0 && !window.__switchFlash,
       listVisible:document.getElementById('projects-list').checkVisibility(),
       ring:window.__ringPainted, focusReturned:window.__focusReturned,
+      modes:window.__modes, selected:document.querySelector('[aria-label="Composer mode"] [aria-pressed="true"]')?.textContent,
       filter:getComputedStyle(document.getElementById('navigation-menu')).filter,
       font:getComputedStyle(document.body).font, scale:window.devicePixelRatio,
       noNode:typeof require === 'undefined' && typeof process === 'undefined',
@@ -347,6 +349,14 @@ async function checkPackage({ root, pkg, manifest, kind, artifact, directory, si
       }, child, visible ? "expand Projects" : "collapse Projects", signal);
     }
     checks.projectsToggled = true;
+    for (const [mode, heading, switched] of [["Work", "Work", 1], ["Chat", "Home", 2]]) {
+      key(chat, "alt+n");
+      await until(() => {
+        const r = reports.get(extra.id);
+        return r.selected === mode && r.heading === heading && r.modes.switched === switched && r.modes.newChat === 0;
+      }, child, `switch to ${mode}`, signal);
+    }
+    checks.chatWorkToggled = true;
     for (const report of reports.values()) assert.equal(report.ring, false, "shortcut painted a button focus ring");
     checks.noButtonRing = true;
     assert.deepEqual([...checks.shortcutBindings].sort(), Object.keys(EXPECTED_SHORTCUTS).sort());

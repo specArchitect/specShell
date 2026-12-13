@@ -47,7 +47,7 @@ test("custom window-local shortcuts and shared windows operate the real signed-i
     // Include only structural reports and known fixed categories in failures;
     // the result scratch is removed even when an assertion throws.
     const categories = new Set([
-      "projects", "schedule", "codex", "chat", "settings", "back", "home", "browser", "native",
+      "projects", "schedule", "codex", "chat", "settings", "back", "home", "browser", "native", "modes",
       "direct", "more", "section", "product", "unavailable",
       "audit-timeout", "audit-failed", "site-challenge", "sign-in-required", "composer-unavailable",
       "user-agent-identity-mismatch", "new-chat-reset-unavailable", "settings-not-rendered",
@@ -100,6 +100,13 @@ test("custom window-local shortcuts and shared windows operate the real signed-i
       identity: { appFallbackMatches: true, windowMatches: true, sessionMatches: true, navigatorMatches: true },
     });
     const preserved = { documentPreserved: true, fontPreserved: true, zoomPreserved: true };
+    if (result.modes.available) {
+      expect(result.modes.transitions).toHaveLength(2);
+      expect(result.modes.transitions[0]).not.toBe(result.modes.transitions[1]);
+    } else {
+      test.info().annotations.push({ type: "live-control-unavailable", description: "Chat/Work selector unavailable" });
+      console.warn("Live Chat/Work selector unavailable; Alt+N mode changes not verified on this account.");
+    }
     expect(result.back.map(step => step.view), diagnostic).toEqual(["chat", "schedule", "home"]);
     for (const step of result.back) {
       expect(step, diagnostic).toMatchObject({

@@ -1148,6 +1148,7 @@ function createWindow() {
     backgroundColor: "#111111",
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
+      additionalArguments: [`--specshell-origin=${new URL(initialUrl).origin}`],
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,

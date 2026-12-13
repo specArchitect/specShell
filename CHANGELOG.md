@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 ### Added
 
 - `Alt+C` selects regular ChatGPT from any view through the product menu.
+- `Alt+N` toggles Chat and Work when the switch is available. Elsewhere it still works with ChatGPT’s New Chat shortcut.
 
 ### Changed
 
