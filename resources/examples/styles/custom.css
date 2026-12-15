@@ -125,6 +125,12 @@ html {
     border-radius: 0 !important;
 }
 
+/* The new-chat composer sets its radius locally, overriding the root token. */
+[data-composer-body] {
+    --composer-surface-border-radius: 0px !important;
+    border-radius: 0 !important;
+}
+
 /* flat interface: no motion, shadows or blur on the composer */
 form[data-chatgpt-composer],
 form[data-chatgpt-composer] * {
