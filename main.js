@@ -1141,8 +1141,8 @@ function createWindow() {
   const window = new BrowserWindow({
     width: 1280,
     height: 820,
-    minWidth: 980,
-    minHeight: 640,
+    // No minimum size: tiling compositors assign smaller tiles, and Chromium
+    // would keep laying out at the minimum and clip the page.
     autoHideMenuBar: !nativeStartup,
     show: false,
     backgroundColor: "#111111",

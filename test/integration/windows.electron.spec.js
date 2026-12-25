@@ -676,6 +676,21 @@ test("tray/global reveal and a real second executable launch retain one primary 
   });
 });
 
+test("primary and extra windows follow small tiles instead of clipping the page", async () => {
+  await withApp("chat-actions-fixture.html", {}, async ({ app, page, id, fixture }) => {
+    const extra = await newWindow(app, fixture, id);
+    for (const target of [{ page, id }, extra]) {
+      // A minimum makes Chromium lay out wider than the compositor's tile.
+      expect(await app.evaluate(({ BrowserWindow }, id) => BrowserWindow.fromId(id).getMinimumSize(), target.id)).toEqual([0, 0]);
+      for (const [width, height] of [[865, 1044], [480, 360]]) {
+        await app.evaluate(({ BrowserWindow }, { id, width, height }) => BrowserWindow.fromId(id).setContentSize(width, height), { id: target.id, width, height });
+        // The fixture's page zoom scales CSS pixels.
+        await expect.poll(() => target.page.evaluate(() => [innerWidth, innerHeight].map(size => Math.round(size * devicePixelRatio)))).toEqual([width, height]);
+      }
+    }
+  });
+});
+
 test("without a tray closing the primary promotes its survivor and the final close exits", async () => {
   await withApp("chat-actions-fixture.html", { tray: false }, async ({ app, page, id, fixture }) => {
     const extra = await newWindow(app, fixture, id);
