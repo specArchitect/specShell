@@ -144,6 +144,12 @@ function auditPage(anchors, withCss) {
       const cover = getComputedStyle(wrapper, "::after");
       return cover.content === "none" || cover.content === "normal" ? null : cover.backgroundColor;
     })(),
+    // Chats scroll behind a transparent title bar, so this layer must be solid there. The site
+    // hides it on other pages.
+    titleCover: (() => {
+      const cover = [...document.querySelectorAll("[data-app-shell-fade]")].find(visible);
+      return cover ? getComputedStyle(cover).backgroundColor : null;
+    })(),
   };
   out.withCss = withCss;
   const usageLabels = [...document.querySelectorAll("[data-specshell-usage-percent]")];

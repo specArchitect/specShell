@@ -17,7 +17,7 @@
   const view = document.querySelector("#view");
   window.__ringPainted = false;
   document.addEventListener("focus", ({ target }) => {
-    if (!target.matches("button") || target.closest('[role="alertdialog"]')) return;
+    if (!target.matches("button") || target.closest('[role="alertdialog"], [data-confirm-delete]')) return;
     const frame = () => {
       if (target !== document.activeElement) return;
       const style = getComputedStyle(target);
@@ -247,4 +247,99 @@
   });
   window.addEventListener("popstate", () => { window.__surface = "chat"; render(); });
   render();
+
+  // Model an open chat as measured on the site: Delete is offered by the title
+  // menu of every loaded chat, while the site's own key ignores Work chats.
+  window.__installChat = ({ kind = "chat", menu: variant = "radix", loadAfter = 0, deletable = true, id = "fixture" } = {}) => {
+    document.querySelectorAll("[data-chat-model]").forEach(el => el.remove());
+    const state = window.__chat = { kind, id, deletable, loaded: !loadAfter, opened: 0, deleted: [], picked: [], frames: 0, flash: false };
+    const view = document.querySelector("#view");
+    view.querySelector("header").insertAdjacentHTML("afterbegin",
+      `<button type="button" data-chat-model data-chat-title-menu id="title-${id}" aria-haspopup="menu" aria-expanded="false" style="background-color:rgb(0, 0, 128);color:white">Chat ${id}</button>`);
+    view.insertAdjacentHTML("beforeend", `<div data-chat-model id="transcript" data-chatgpt-conversation-selection-target="${id}"></div>`);
+    const trigger = document.getElementById(`title-${id}`);
+    const load = () => { state.loaded = true; document.getElementById("transcript").innerHTML = '<div data-chatgpt-search-message-ids="m1">Hello</div>'; };
+    if (loadAfter) setTimeout(load, loadAfter); else load();
+    const root = document.createElement("div");
+    root.setAttribute("data-chat-model", "");
+    root.style.cssText = "position:fixed;left:120px;top:60px;width:220px;background:black;color:white;border:2px solid red";
+    const rows = document.createElement("div");
+    rows.id = "chat-menu"; rows.tabIndex = -1; rows.setAttribute("role", "menu");
+    const watch = () => {
+      if (!state.watching) return;
+      const visibleMenu = rows.isConnected && root.checkVisibility();
+      if (visibleMenu) state.frames++;
+      const hidden = el => { for (let n = el; n; n = n.parentElement) if (getComputedStyle(n).filter.includes("opacity(0)")) return true; return false; };
+      if ((visibleMenu && !hidden(root)) || (trigger.isConnected && getComputedStyle(trigger).backgroundColor !== "rgb(0, 0, 128)")) state.flash = true;
+      requestAnimationFrame(watch);
+    };
+    state.watch = () => { state.watching = true; state.flash = false; state.frames = 0; requestAnimationFrame(watch); };
+    const pick = name => { state.picked.push(name); hide(); if (name === "Delete") setTimeout(() => state.confirm("menu"), 0); };
+    const fill = () => {
+      rows.replaceChildren();
+      for (const name of ["Pin", "Rename", "Share", "Copy link", "Lock", "Move to project", "Archive", ...(state.loaded && state.deletable ? ["Delete"] : [])]) {
+        const row = document.createElement(variant === "radix" ? "div" : "button");
+        row.setAttribute("role", "menuitem"); row.tabIndex = -1; row.innerHTML = `<span>${name}</span>`;
+        if (name === "Delete") row.className = variant === "radix" ? "text-(--color-text-menu-danger)" : "text-danger";
+        row.onclick = () => pick(name);
+        rows.append(row);
+      }
+    };
+    const show = () => {
+      state.opened++; rows.replaceChildren();
+      trigger.setAttribute("aria-expanded", "true"); trigger.setAttribute("aria-controls", rows.id);
+      trigger.style.backgroundColor = "red";
+      rows.focus();
+      // The site renders its rows a few frames after the menu opens.
+      setTimeout(() => { if (trigger.getAttribute("aria-expanded") === "true") fill(); }, 40);
+    };
+    const hide = () => {
+      if (trigger.getAttribute("aria-expanded") !== "true") return;
+      trigger.setAttribute("aria-expanded", "false"); trigger.removeAttribute("aria-controls");
+      trigger.style.backgroundColor = "rgb(0, 0, 128)";
+      if (variant === "radix") root.remove(); else if (root.matches(":popover-open")) root.hidePopover();
+      // Menus return focus to their trigger after unmounting.
+      setTimeout(() => { if (!document.querySelector("[data-confirm-delete]")) trigger.focus({ preventScroll: true }); }, 0);
+    };
+    rows.addEventListener("keydown", event => {
+      if (event.key === "Escape") { event.stopPropagation(); hide(); }
+      const letter = { p: "Pin", r: "Rename", a: "Archive" }[event.key.toLowerCase()];
+      if (letter && !event.ctrlKey) pick(letter);
+    });
+    if (variant === "radix") {
+      root.setAttribute("data-radix-popper-content-wrapper", ""); root.append(rows);
+      trigger.addEventListener("pointerdown", event => {
+        if (event.button !== 0 || event.ctrlKey) return;
+        if (trigger.getAttribute("aria-expanded") === "true") return hide();
+        document.body.append(root); show();
+      });
+    } else {
+      root.id = "chat-popover"; root.setAttribute("popover", "auto"); root.setAttribute("data-native-menu-root", ""); root.append(rows);
+      document.body.append(root);
+      trigger.setAttribute("popovertarget", root.id);
+      root.addEventListener("toggle", event => event.newState === "open" ? show() : hide());
+    }
+    state.confirm = source => {
+      if (document.querySelector("[data-confirm-delete]")) return;
+      const dialog = document.createElement("div");
+      for (const [name, value] of Object.entries({ role: "dialog", "aria-modal": "true", "data-confirm-delete": "", "data-chat-model": "", tabindex: "-1" })) dialog.setAttribute(name, value);
+      dialog.style.cssText = "position:fixed;inset:120px;background:white;border:1px solid;z-index:30";
+      dialog.innerHTML = `<form><h2>Delete chat ${id}?</h2><button type="button" role="checkbox">Also delete files</button><button type="button" id="keep">Cancel</button><button type="submit">Delete</button></form>`;
+      const close = () => { dialog.remove(); if (source === "menu" && trigger.isConnected) setTimeout(() => trigger.focus({ preventScroll: true }), 0); };
+      dialog.querySelector("#keep").onclick = close;
+      dialog.addEventListener("keydown", event => { if (event.key === "Escape") { event.stopPropagation(); close(); } });
+      dialog.querySelector("form").onsubmit = event => { event.preventDefault(); state.deleted.push(id); dialog.remove(); route("/"); };
+      document.body.append(dialog);
+      dialog.querySelector(source === "menu" ? '[role="checkbox"]' : '[type="submit"]').focus();
+      state.source = source;
+    };
+  };
+  window.__siteDeleteKeys = 0;
+  window.addEventListener("keydown", event => {
+    if (event.key !== "Delete" || !event.altKey || event.ctrlKey || event.shiftKey || event.metaKey) return;
+    window.__siteDeleteKeys++;
+    if (!window.__chat || window.__chat.kind !== "chat" || !window.__chat.loaded || !document.getElementById("transcript")) return;
+    event.preventDefault();
+    window.__chat.confirm("site");
+  }, true);
 </script></body></html>

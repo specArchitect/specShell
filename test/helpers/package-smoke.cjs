@@ -11,7 +11,7 @@ const KINDS = ["appimage", "deb", "flatpak"];
 // Deliberately independent of app-logic.js: a changed default must fail this check.
 const EXPECTED_SHORTCUTS = Object.freeze({
   newWindow: "Control+N", settings: "Control+,", home: "Alt+Q", codex: "Alt+X", chatgpt: "Alt+C",
-  projects: "Alt+P", schedule: "Alt+S", temporary: "Control+T",
+  projects: "Alt+P", schedule: "Alt+S", temporary: "Control+T", deleteChat: "Alt+Delete",
 });
 const execute = (command, args, options = {}) => execFileSync(command, args, {
   encoding: "utf8", timeout: 120000, ...options,
@@ -211,18 +211,27 @@ async function fixtureServer(root) {
     });
     const id = Math.random().toString(36).slice(2);
     document.title = 'package-smoke-' + id;
+    const openChat = () => {
+      if (window.__modes?.switched !== 2 || window.__chat) return;
+      history.pushState(null, "", "/c/package");
+      dispatchEvent(new PopStateEvent("popstate"));
+      window.__installChat({ kind: "work", id: "package" });
+      window.__chat.watch();
+    };
     const report = () => fetch('/report', { method:'POST', body:JSON.stringify({
       id, title:document.title, heading:document.querySelector('#view h1')?.textContent,
       counts:window.__actionCounts, pins:window.__pins, flashed:window.__menuFlashed === true,
       masked:window.__menuMaskObserved === true, switchHidden:window.__switchFrames > 0 && !window.__switchFlash,
       listVisible:document.getElementById('projects-list').checkVisibility(),
       ring:window.__ringPainted, focusReturned:window.__focusReturned,
+      chat:window.__chat && { picked:window.__chat.picked, deleted:window.__chat.deleted, flash:window.__chat.flash,
+        confirming:Boolean(document.querySelector('[data-confirm-delete]')), focus:document.activeElement?.type || '' },
       modes:window.__modes, selected:document.querySelector('[aria-label="Composer mode"] [aria-pressed="true"]')?.textContent,
       filter:getComputedStyle(document.getElementById('navigation-menu')).filter,
       font:getComputedStyle(document.body).font, scale:window.devicePixelRatio,
       noNode:typeof require === 'undefined' && typeof process === 'undefined',
       modules:Boolean(window.__specShellVimiumNavigation?.isEnabled() && window.__specShellSidebarUsage)
-    }) }).finally(() => setTimeout(report, 100));
+    }) }).finally(() => { openChat(); setTimeout(report, 100); });
     report();
   })();`;
   const fixture = fs.readFileSync(path.join(root, "test/fixtures/chat-actions-fixture.html"), "utf8")
@@ -357,6 +366,13 @@ async function checkPackage({ root, pkg, manifest, kind, artifact, directory, si
       }, child, `switch to ${mode}`, signal);
     }
     checks.chatWorkToggled = true;
+    await until(() => reports.get(extra.id).heading === "Conversation" && reports.get(extra.id).chat, child, "open a Work chat", signal);
+    key(chat, "alt+Delete");
+    await until(() => { const r = reports.get(extra.id).chat; return r.confirming && r.focus === "submit"; }, child, "delete confirmation", signal);
+    key(chat, "Escape");
+    const kept = await until(() => { const r = reports.get(extra.id); return !r.chat.confirming && r; }, child, "cancel deletion", signal);
+    assert.deepEqual(kept.chat.picked, ["Delete"]); assert.deepEqual(kept.chat.deleted, []); assert.equal(kept.chat.flash, false);
+    checks.shortcutBindings.push("deleteChat"); checks.deleteChatConfirmed = true;
     for (const report of reports.values()) assert.equal(report.ring, false, "shortcut painted a button focus ring");
     checks.noButtonRing = true;
     assert.deepEqual([...checks.shortcutBindings].sort(), Object.keys(EXPECTED_SHORTCUTS).sort());

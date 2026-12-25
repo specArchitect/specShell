@@ -20,6 +20,7 @@ const REQUIRED_ANCHORS = {
   conversation: {
     "message role marker": "[data-conversation-role]",
     "thread scroller": "main [data-app-action-timeline-scroll]",
+    "title bar cover": "main [data-app-shell-fade]",
   },
 };
 

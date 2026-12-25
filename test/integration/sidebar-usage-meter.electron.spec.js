@@ -76,6 +76,42 @@ test("percentage is visible at idle with zero pointer events, replaces the diamo
   });
 });
 
+test("the site's second meter in the hidden rail adds no second number and takes over when the sidebar collapses", async () => {
+  await open("?rail", async page => {
+    // As on the real site: the sidebar also holds its collapsed rail, inert and not displayed.
+    await page.evaluate(() => {
+      const rail = document.createElement("div");
+      rail.id = "rail";
+      rail.inert = true;
+      rail.style.display = "none";
+      const copy = document.querySelector("#meter").cloneNode(true);
+      copy.id = "rail-meter";
+      copy.style.cssText = "width:36px;height:36px;padding:0;border:0";
+      rail.appendChild(copy);
+      document.querySelector("#app-shell-sidebar").prepend(rail);
+    });
+    const shown = page.locator(`${marker}:visible`);
+    const covers = async selector => {
+      await expect(shown).toHaveCount(1);
+      await expect(shown).toHaveText("1%");
+      await expect(async () => {
+        const [text, button] = [await shown.boundingBox(), await page.locator(selector).boundingBox()];
+        expect(text.y).toBeLessThanOrEqual(button.y);
+        expect(text.y + text.height).toBeGreaterThanOrEqual(button.y + button.height);
+      }).toPass();
+    };
+    await expect(page.locator(marker)).toHaveCount(2);
+    await covers("#meter");
+    await page.evaluate(() => {
+      const rail = document.querySelector("#rail");
+      rail.inert = false;
+      rail.style.display = "";
+      document.querySelector("#meter").style.display = "none";
+    });
+    await covers("#rail-meter");
+  });
+});
+
 test("with two windows the limiting (lower) remaining value is shown", async () => {
   await open("?two", async page => {
     await expect(page.locator(marker)).toHaveText("7%");

@@ -637,6 +637,12 @@ async function runNavigationAction(action, window, inspect) {
 
 async function runChatGPTAction(action, window) {
   if (!isOnApplicationPage(window) || chatActionsInFlight.has(window)) return;
+  if (action === "deleteChat") {
+    // The preload watches every frame and key, so its hidden menu never shows
+    // or receives typing.
+    window.webContents.send("specshell:delete-chat");
+    return;
+  }
   chatActionsInFlight.add(window);
   const inspect = async (expected, watch, step) => {
     if (!isOnApplicationPage(window)) throw new Error("Application page unavailable");

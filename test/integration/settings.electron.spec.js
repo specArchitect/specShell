@@ -21,6 +21,7 @@ const DEFAULT_SHORTCUTS = {
   projects: "Alt+P",
   schedule: "Alt+S",
   temporary: "Control+T",
+  deleteChat: "Alt+Delete",
 };
 const DEFAULT_SETTINGS = {
   spellCheckEnabled: false,

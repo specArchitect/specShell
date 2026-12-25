@@ -108,7 +108,7 @@ test.describe("without customization files", () => {
       userAgentMode: "browser",
       shortcuts: {
         newWindow: "Control+N", settings: "Control+,", home: "Alt+Q", codex: "Alt+X", chatgpt: "Alt+C",
-        projects: "Alt+P", schedule: "Alt+S", temporary: "Control+T",
+        projects: "Alt+P", schedule: "Alt+S", temporary: "Control+T", deleteChat: "Alt+Delete",
       },
     });
   });

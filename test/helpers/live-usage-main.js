@@ -55,8 +55,17 @@ app.whenReady().then(() => {
     const response = await net.fetch(request, { bypassCustomProtocolHandlers: true });
     try {
       const url = new URL(request.url);
-      if (url.hostname !== "chatgpt.com" || !url.pathname.startsWith("/backend-api/")) return response;
-      if (!/json/.test(response.headers.get("content-type") || "")) return response;
+      const type = response.headers.get("content-type") || "";
+      const rewritten = body => {
+        const headers = new Headers(response.headers);
+        headers.delete("content-length"); headers.delete("content-encoding");
+        return new Response(body, { status: response.status, statusText: response.statusText, headers });
+      };
+      if (url.hostname !== "chatgpt.com") return response;
+      // The document names the plan as well. If it disagrees with the adjusted responses, the site
+      // reloads itself and drops a usage response that was requested before the plan changed.
+      if (/html/.test(type)) return rewritten((await response.text()).replaceAll('"planType":"free"', '"planType":"plus"'));
+      if (!url.pathname.startsWith("/backend-api/") || !/json/.test(type)) return response;
       const text = await response.text();
       let data;
       try { data = JSON.parse(text); } catch { return new Response(text, { status: response.status, statusText: response.statusText, headers: response.headers }); }
@@ -66,9 +75,7 @@ app.whenReady().then(() => {
         result.usageStubServed = true;
         result.usageResponses++;
       }
-      const headers = new Headers(response.headers);
-      headers.delete("content-length"); headers.delete("content-encoding");
-      return new Response(JSON.stringify(data), { status: response.status, statusText: response.statusText, headers });
+      return rewritten(JSON.stringify(data));
     } catch { return response; }
   });
 });
@@ -87,10 +94,15 @@ async function reloadDocument(wc) {
 }
 
 function inspect() {
+  // The site keeps a second meter mounted in the hidden sidebar rail. Judge what a user can see.
+  const shown = element => {
+    const rect = element.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0 && element.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  };
   const meters = [...document.querySelectorAll("button[aria-description]")].filter(element =>
     element.querySelector("svg") && element.querySelector("path[pathLength='100']") && /%/.test(element.getAttribute("aria-description")));
-  const meter = meters[0];
-  const labels = [...document.querySelectorAll("[data-specshell-usage-percent]")];
+  const meter = meters.find(shown) || meters[0];
+  const labels = [...document.querySelectorAll("[data-specshell-usage-percent]")].filter(shown);
   const tooltip = [...document.querySelectorAll("[role='tooltip']")].some(element => /\d\s*%|%\s*\d/.test(element.textContent));
   const adapter = window.__specShellSidebarUsage;
   const state = { meters: meters.length, labels: labels.length, tooltipWithPercent: tooltip, pointerEvents: window.__usagePointerEvents || 0, runs: adapter ? adapter.runs : null };
@@ -149,14 +161,7 @@ app.on("browser-window-created", (_event, window) => {
       }
       // Count pointer input from here on: the idle snapshots must be taken with none.
       await run('window.__usagePointerEvents = 0; addEventListener("pointermove", () => { window.__usagePointerEvents++; }, true);');
-      let idle = await waitFor(state => state.meters > 0 && state.labels > 0, 40000);
-      if (idle.meters === 0) {
-        // The site occasionally does not mount the meter on the first load; give it one fresh load.
-        result.retried = true;
-        await reloadDocument(wc);
-        await run('window.__usagePointerEvents = 0; addEventListener("pointermove", () => { window.__usagePointerEvents++; }, true);').catch(() => {});
-        idle = await waitFor(state => state.meters > 0 && state.labels > 0, 40000);
-      }
+      const idle = await waitFor(state => state.meters > 0 && state.labels > 0, 40000);
       result.meterRendered = idle.meters > 0;
       if (!result.meterRendered) { result.error = "meter-not-rendered"; finish(3); return; }
       result.userAgent = await identity.verify(wc);

@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.3.0] - 2026-12-26
+
+### Added
+
+- `Alt+Delete` deletes the open chat after ChatGPT's own confirmation: Enter deletes, Escape cancels. It works in every chat you can delete, including Work chats and chats that are still loading. Change the key with `shortcuts.deleteChat` in `specshell/settings.json`.
+
+### Fixed
+
+- Windows fit small tiles on tiling desktops such as Hyprland instead of cutting off the right side of the page.
+- The example stylesheet again removes the fade at the top of chats and keeps text from showing through the title bar. It also squares announcement banners. Merge or recopy the example and restart specShell to apply it.
+
 ## [2.2.1] - 2026-12-13
 
 ### Added

@@ -23,7 +23,7 @@ test("custom window-local shortcuts and shared windows operate the real signed-i
   const shortcuts = {
     newWindow: "Control+Alt+N", settings: "Control+Alt+,", home: "Control+Alt+H",
     codex: "Control+Alt+X", chatgpt: "Alt+C", projects: "Alt+P", schedule: "Control+Alt+S",
-    temporary: "Control+Alt+T",
+    temporary: "Control+Alt+T", deleteChat: "Alt+Delete",
   };
   try {
     fs.mkdirSync(path.dirname(settingsPath), { recursive: true, mode: 0o700 });
@@ -47,7 +47,7 @@ test("custom window-local shortcuts and shared windows operate the real signed-i
     // Include only structural reports and known fixed categories in failures;
     // the result scratch is removed even when an assertion throws.
     const categories = new Set([
-      "projects", "schedule", "codex", "chat", "settings", "back", "home", "browser", "native", "modes",
+      "projects", "schedule", "codex", "chat", "delete", "settings", "back", "home", "browser", "native", "modes",
       "direct", "more", "section", "product", "unavailable",
       "audit-timeout", "audit-failed", "site-challenge", "sign-in-required", "composer-unavailable",
       "user-agent-identity-mismatch", "new-chat-reset-unavailable", "settings-not-rendered",
@@ -55,7 +55,7 @@ test("custom window-local shortcuts and shared windows operate the real signed-i
     const diagnostic = `Debugger-free live audit: ${JSON.stringify({
       error: result.error, userAgent: result.userAgent, newWindowMenu: result.newWindowMenu,
       newWindow: result.newWindow, stage: result.stage, sidebarNavigation: result.sidebarNavigation, back: result.back,
-      windowClose: result.windowClose, shutdown: result.shutdown,
+      windowClose: result.windowClose, shutdown: result.shutdown, deleteChat: result.deleteChat,
     }, (_key, value) => typeof value === "string" && !categories.has(value) ? undefined : value)}`;
     expect(result, `Settings must actually render; a changed URL alone is not success. ${JSON.stringify({ error: result.error, routeEvents: result.routeEvents })}`).toMatchObject({
       menu: true, checks: [{ mode: "shortcut", settingsReady: true }, { mode: "menu", settingsReady: true }],
@@ -107,6 +107,9 @@ test("custom window-local shortcuts and shared windows operate the real signed-i
       test.info().annotations.push({ type: "live-control-unavailable", description: "Chat/Work selector unavailable" });
       console.warn("Live Chat/Work selector unavailable; Alt+N mode changes not verified on this account.");
     }
+    expect(result.deleteChat, "Alt+Delete must reach the site's confirmation without showing the menu. " + diagnostic).toEqual({
+      title: true, opened: true, confirmFocused: true, flashed: false, buttonFocused: false, chatKept: true,
+    });
     expect(result.back.map(step => step.view), diagnostic).toEqual(["chat", "schedule", "home"]);
     for (const step of result.back) {
       expect(step, diagnostic).toMatchObject({

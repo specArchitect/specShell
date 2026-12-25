@@ -34,6 +34,12 @@
       [data-app-shell-main-titlebar] { display: flex; align-items: center; gap: 8px; width: 100%; height: 100%; }
       header button { height: 32px; }
       [data-app-shell-main-content-layout] { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+      :root { --height-toolbar: 52px; }
+      /* the current layout's top layer: outside the content layout, shown only in chats */
+      #app-fade { position: fixed; top: 0; left: 300px; right: 0; height: 76px; z-index: 20; pointer-events: none; color: rgb(252, 252, 252); background-image: linear-gradient(currentColor 24%, transparent); }
+      [data-theme="dark"] #app-fade { color: rgb(0, 0, 0); }
+      /* an occasional announcement banner with a literal radius and a soft shadow */
+      #notice { width: 320px; padding: 16px; border-radius: 24px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2); }
       #top-fade { position: absolute; top: 0; left: 0; right: 0; height: 80px; pointer-events: none; background-image: linear-gradient(rgba(252, 252, 252, 1) 24%, rgba(252, 252, 252, 0)); }
       [data-app-action-timeline-scroll] { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; position: relative; }
       #transcript-focus-ring { position: absolute; inset: 0; pointer-events: none; }
@@ -84,6 +90,7 @@
           <button id="header-menu" type="button" aria-haspopup="menu">More</button>
           </div>
         </header>
+        <div id="app-fade" aria-hidden="true" data-app-shell-fade="true"></div>
         <div data-app-shell-main-content-layout="thread-edge-scroll">
         <div id="top-fade" aria-hidden="true"></div>
         <div data-app-action-timeline-scroll role="region" tabindex="0">
@@ -112,6 +119,7 @@
               <div id="dot-surface" class="incoming-message-surface">Another response long enough to wrap across lines.</div>
             </div>
           </div>
+          <aside id="notice">Fixture announcement</aside>
           <div id="filler"></div>
           <div class="[visibility:var(--thread-composer-disclaimer-visibility,inherit)]" data-markdown-copy="exclude">ChatGPT can make mistakes. Check important info.</div>
           <div id="footer-wrap"><div data-thread-scroll-footer="true"></div></div>

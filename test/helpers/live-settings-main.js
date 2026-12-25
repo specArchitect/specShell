@@ -197,6 +197,30 @@ function inspectComposerModes(restore) {
   return active;
 }
 
+// Observe every painted frame while Alt+Delete runs in a saved chat. Only the
+// site's own confirmation may appear, and this audit only ever cancels it.
+function inspectDeleteConfirmation(start) {
+  const shown = element => element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !element.closest('[inert], [aria-hidden="true"]');
+  const title = [...document.querySelectorAll("[data-chat-title-menu]")].find(shown);
+  if (start) {
+    const background = title && getComputedStyle(title).backgroundColor;
+    const audit = window.__deleteAudit = { title: Boolean(title), flashed: false, running: true };
+    const masked = element => { for (let node = element; node; node = node.parentElement) if (getComputedStyle(node).filter.includes("opacity(0)")) return true; return false; };
+    const frame = () => {
+      if (!audit.running) return;
+      if ([...document.querySelectorAll('[role="menu"], [popover]:has([role="menu"])')].some(menu => menu.checkVisibility() && !masked(menu)) ||
+          (title?.isConnected && getComputedStyle(title).backgroundColor !== background)) audit.flashed = true;
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }
+  const dialog = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].filter(shown).find(element => element.querySelector('form button[type="submit"]'));
+  if (start === false) window.__deleteAudit.running = false;
+  return { title: window.__deleteAudit.title, flashed: window.__deleteAudit.flashed, open: Boolean(dialog),
+    confirmFocused: Boolean(dialog && document.activeElement?.matches('button[type="submit"]') && dialog.contains(document.activeElement)),
+    buttonFocused: !dialog && Boolean(document.activeElement?.matches("button")) };
+}
+
 async function auditNavigation(extra, press, waitFor, preserved, primary) {
   const wc = extra.webContents;
   const history = wc.navigationHistory;
@@ -296,6 +320,18 @@ async function auditNavigation(extra, press, waitFor, preserved, primary) {
   })()`, true), Boolean);
   if (!opened) throw new Error("saved-chat-unavailable");
   await checkPage(page => page.savedChat);
+  result.stage = "delete";
+  const confirmation = start => wc.executeJavaScript(`(${inspectDeleteConfirmation})(${start})`);
+  await confirmation(true);
+  await press("Delete", ["alt"], extra);
+  const offered = await until(confirmation, state => state.open && state.confirmFocused, 15000);
+  await press("Escape", [], extra);
+  if ((await until(confirmation, state => !state.open)).open) throw new Error("delete-confirmation-still-open");
+  await delay(300);
+  const cancelled = await confirmation(false);
+  await checkPage(page => page.savedChat);
+  result.deleteChat = { title: offered.title, opened: offered.open, confirmFocused: offered.confirmFocused,
+    flashed: cancelled.flashed, buttonFocused: cancelled.buttonFocused, chatKept: true };
   result.stage = "settings";
   await shortcut(",");
   await checkPage(page => page.settingsReady);

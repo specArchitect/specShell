@@ -17,6 +17,11 @@
   <url type="homepage">https://github.com/specArchitect/specShell</url>
   <url type="bugtracker">https://github.com/specArchitect/specShell/issues</url>
   <releases>
+    <release version="2.3.0" date="2026-12-26">
+      <description>
+        <p>Alt+Delete deletes the open chat after ChatGPT's confirmation, including Work chats. Change the key with shortcuts.deleteChat. Windows fit small tiles on tiling desktops instead of cutting off the page.</p>
+      </description>
+    </release>
     <release version="2.2.1" date="2026-12-13">
       <description>
         <p>Go back with Alt+Q, return to ChatGPT with Alt+C and switch to Codex with Alt+X. Alt+P toggles the Projects list and Alt+S opens Scheduled. The updated example stylesheet squares dot message bubbles.</p>

@@ -109,7 +109,8 @@ test("the signed-in app still matches the stylesheet and Vimium assumptions", as
 
       expect(result.dataTheme, `${where}: html[data-theme] should report the forced theme`).toBe(theme);
       expect(result.sidebarUsage.valid, `${where}: usage labels must contain only a valid percentage`).toBe(true);
-      expect(result.sidebarUsage.visible, `${where}: available usage labels must be visible without hover`).toBe(result.sidebarUsage.total);
+      // The site also keeps a meter mounted in the hidden sidebar rail, whose label stays hidden.
+      expect(result.sidebarUsage.visible, `${where}: an available usage label must be visible without hover`).toBe(result.sidebarUsage.total ? 1 : 0);
 
       const missing = Object.entries(result.anchors)
         .filter(([, count]) => count < 1)
@@ -133,6 +134,9 @@ test("the signed-in app still matches the stylesheet and Vimium assumptions", as
           `${where}: the cover below the composer should match the chat surface, otherwise it shows as a band`
         ).toBe(result.surfaces.main);
       }
+
+      expect(result.surfaces.titleCover, `${where}: chats need a solid strip behind the title bar, other pages none`)
+        .toBe(route.route === "conversation" ? result.surfaces.main : null);
 
       if (theme === "dark") {
         expect(result.surfaces.sidebar, `${where}: sidebar surface`).toBe("rgb(0, 0, 0)");

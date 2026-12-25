@@ -24,7 +24,7 @@ const {
 
 const defaultShortcuts = {
   newWindow: "Control+N", settings: "Control+,", home: "Alt+Q", codex: "Alt+X", chatgpt: "Alt+C",
-  projects: "Alt+P", schedule: "Alt+S", temporary: "Control+T",
+  projects: "Alt+P", schedule: "Alt+S", temporary: "Control+T", deleteChat: "Alt+Delete",
 };
 const defaults = {
   spellCheckEnabled: false,
@@ -117,7 +117,7 @@ test("returns a fresh settings object instead of mutating the defaults", () => {
   assert.equal(defaults.shortcuts.projects, "Alt+P");
 });
 
-test("populates all eight local defaults and merges a partial map", () => {
+test("populates all nine local defaults and merges a partial map", () => {
   for (const payload of [undefined, null, [], "shortcuts", false, 1]) {
     assert.deepEqual(normalizeShortcuts(payload), defaultShortcuts);
   }
@@ -134,6 +134,18 @@ test("a legacy Alt+C remap survives upgrades until ChatGPT gets a free chord", (
   assert.equal(getChatGPTActionShortcut({ type: "keyDown", key: "C", alt: true }, legacy), "schedule");
   const edited = normalizeShortcuts({ ...legacy, chatgpt: "Alt+G" });
   assert.equal(getChatGPTActionShortcut({ type: "keyDown", key: "G", alt: true }, edited), "chatgpt");
+});
+
+test("a legacy Alt+Delete remap survives upgrades and Ctrl+Delete is never claimed", () => {
+  const legacy = normalizeShortcuts({ schedule: "alt+delete", projects: "Alt+J" });
+  assert.equal(legacy.projects, "Alt+J");
+  assert.equal(legacy.deleteChat, undefined);
+  assert.equal(getChatGPTActionShortcut({ type: "keyDown", key: "Delete", alt: true }, legacy), "schedule");
+  const edited = normalizeShortcuts({ ...legacy, deleteChat: "Control+Alt+D" });
+  assert.equal(getChatGPTActionShortcut({ type: "keyDown", key: "d", control: true, alt: true }, edited), "deleteChat");
+  for (const modifiers of [{}, { control: true }, { control: true, shift: true }, { shift: true }, { alt: true, shift: true }]) {
+    assert.equal(getChatGPTActionShortcut({ type: "keyDown", key: "Delete", ...modifiers }), null);
+  }
 });
 
 test("invalid local fields default individually without discarding valid choices", () => {
@@ -153,6 +165,7 @@ test("normalizes aliases and ordinary named keys for both matching and menus", (
   assert.deepEqual(map, {
     newWindow: "Control+Alt+N", settings: "Control+Alt+,", home: "Alt+7", codex: "Shift+Super+X", chatgpt: "Alt+C",
     projects: "CommandOrControl+Alt+P", schedule: "Alt+F24", temporary: "Control+Space",
+    deleteChat: "Alt+Delete",
   });
   for (const [binding, key] of [["Control+Space", " "], ["Alt+Plus", "+"], ["Alt+Enter", "Enter"],
     ["Alt+Esc", "Escape"], ["Alt+Up", "ArrowUp"], ["Alt+PageDown", "PageDown"],
@@ -273,12 +286,12 @@ test("New Window accepts only Control+N key-downs, including repeats for consump
   ]) assert.equal(isNewWindowShortcut({ ...base, ...changes }), false);
 });
 
-test("Back, Codex, ChatGPT, Projects, Schedule and temporary chat accept only their exact modifiers", () => {
+test("Back, Codex, ChatGPT, Projects, Schedule, temporary chat and Delete accept only their exact modifiers", () => {
   for (const [key, action, modifier, extra] of [
     ["q", "home", "alt", "control"], ["x", "codex", "alt", "control"],
     ["c", "chatgpt", "alt", "control"],
     ["p", "projects", "alt", "control"], ["s", "schedule", "alt", "control"],
-    ["t", "temporary", "control", "alt"],
+    ["t", "temporary", "control", "alt"], ["Delete", "deleteChat", "alt", "control"],
   ]) {
     const base = { type: "keyDown", key, [modifier]: true };
     assert.equal(getChatGPTActionShortcut(base), action);

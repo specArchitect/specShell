@@ -147,6 +147,8 @@ test.describe("example stylesheet", () => {
         };
         return {
           top: bg("#top-fade"),
+          appTop: bg("#app-fade"),
+          banner: getComputedStyle(document.querySelector("#notice")).boxShadow === "none" ? "none" : "shadow",
           bottom: bg("#footer-wrap", "::before"),
           sidebar: mask("[data-app-action-sidebar-scroll]"),
           composer: mask("#composer-row"),
@@ -158,6 +160,8 @@ test.describe("example stylesheet", () => {
     try {
       const before = await layers(plain.page);
       expect(before.top).toContain("gradient");
+      expect(before.appTop).toContain("gradient");
+      expect(before.banner).toBe("shadow");
       expect(before.bottom).toContain("gradient");
       expect(before.sidebar).toContain("gradient");
       expect(before.composer).toContain("gradient");
@@ -167,7 +171,7 @@ test.describe("example stylesheet", () => {
 
     const styled = await launch(exampleCss);
     try {
-      expect(await layers(styled.page)).toEqual({ top: "none", bottom: "none", sidebar: "none", composer: "none" });
+      expect(await layers(styled.page)).toEqual({ top: "none", appTop: "none", banner: "none", bottom: "none", sidebar: "none", composer: "none" });
     } finally {
       await styled.close();
     }
@@ -247,6 +251,29 @@ test.describe("example stylesheet", () => {
       }
     } finally {
       await styled.close();
+    }
+  });
+
+  test("the current layout keeps a solid strip behind the title bar only while a chat shows it", async () => {
+    const session = await launch(exampleCss);
+    const { page } = session;
+    try {
+      const strip = page.locator("#app-fade");
+      // The current layout has no content-layout marker for the older title bar rule.
+      await page.locator("[data-app-shell-main-content-layout]").evaluate(el => el.removeAttribute("data-app-shell-main-content-layout"));
+      for (const [theme, color] of [["light", "rgb(252, 252, 252)"], ["dark", "rgb(10, 10, 10)"]]) {
+        await page.evaluate((value) => document.documentElement.setAttribute("data-theme", value), theme);
+        await expect(page.locator("[data-app-shell-main-titlebar]")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+        await expect(strip).toHaveCSS("background-color", color);
+        await expect(strip).toHaveCSS("background-image", "none");
+        await expect(strip).toHaveCSS("height", "52px");
+        // The site hides this layer outside chats, where Settings has its own heading.
+        await strip.evaluate(el => { el.hidden = true; });
+        await expect(strip).toBeHidden();
+        await strip.evaluate(el => { el.hidden = false; });
+      }
+    } finally {
+      await session.close();
     }
   });
 

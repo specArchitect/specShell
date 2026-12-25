@@ -210,6 +210,7 @@ On Flatpak desktops, global shortcut registration depends on desktop portal supp
 - `Alt+N`: switch between Chat and Work when both options are visible and available. Elsewhere, ChatGPT handles the key. If you assigned it to New Chat in ChatGPT, press once from a conversation to open New Chat, then again to switch modes. An explicit specShell binding takes priority.
 - `Alt+P`: expand or collapse the Projects list. Older layouts with a dedicated Projects page open that page.
 - `Alt+S`: open Scheduled, even when it's under More.
+- `Alt+Delete`: delete the open chat. ChatGPT asks for confirmation first: Enter deletes, Escape cancels. Works in every chat you can delete, including Work chats. To change the key, set `shortcuts.deleteChat`.
 - `Ctrl+T`: switch temporary chat on or off. From a non-chat view, return home and enable temporary chat. ChatGPT's own confirmations are preserved.
 
 These shortcuts also work while typing and with Vimium disabled. They are window-local, ignore held-key repeats, and are not intercepted on external sign-in pages. `Ctrl+B` and `Alt+B` are left to the website. If a navigation control is unavailable in the current site layout, its shortcut does not substitute another action.

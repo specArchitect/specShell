@@ -2,7 +2,7 @@
  * Example stylesheet for specShell.
  *
  * To use it, copy this file to ~/.config/specshell/styles/custom.css.
- * It targets the signed-in ChatGPT app as of November 2026 (see CHANGELOG.md for what changed).
+ * It targets the signed-in ChatGPT app as of December 2026 (see CHANGELOG.md for what changed).
  *
  * Selectors here use landmarks, roles, `data-*` attributes and the site's own design tokens.
  * Generated ids (`_R_...`, `radix-...`) are never matched. The disclaimer's visibility-property
@@ -109,14 +109,16 @@ html {
     --tooltip-border-radius: 0 !important;
 }
 
-/* square corners, step 2: pill controls, icon holders, the composer surface and user message
-   bubbles use a literal radius instead of a token. Images inside buttons (avatars) are exempt. */
+/* square corners, step 2: pill controls, icon holders, the composer surface, user message bubbles
+   and announcement banners (aside) use a literal radius instead of a token. Images inside buttons
+   (avatars) are exempt. */
 :where(
     button,
     button :not(img),
     [role="button"],
     [popover],
     dialog,
+    aside,
     [data-user-message-bubble],
     .messaging-root :is(.message-bubble, .incoming-message-surface),
     form[data-chatgpt-composer],
@@ -144,10 +146,23 @@ form[data-chatgpt-composer] * {
 /* flat interface: no fade overlays at the top and bottom of the conversation.
    Top: a decorative (aria-hidden) gradient layer under the header.
    Bottom: a gradient painted by the footer wrapper that holds the composer area. */
+[data-app-shell-fade],
 [data-app-shell-main-content-layout] div[aria-hidden="true"] {
     background-image: none !important;
     mask-image: none !important;
     -webkit-mask-image: none !important;
+}
+
+/* Chats scroll behind a transparent title bar, and only chats show this top layer. Keep it as a
+   solid strip of the title bar's height, so text does not show through. Its own text color is the
+   site's surface color; the dark theme below uses a different one. */
+[data-app-shell-fade] {
+    height: var(--height-toolbar, 46px) !important;
+    background-color: currentColor !important;
+}
+
+html[data-theme="dark"] [data-app-shell-fade] {
+    background-color: #0a0a0a !important;
 }
 
 [data-app-action-timeline-scroll] > :has(> [data-thread-scroll-footer])::before,
@@ -172,14 +187,15 @@ form[data-chatgpt-composer] div {
     -webkit-mask-image: none !important;
 }
 
-/* flat interface: no edge fade on the sidebar chat list, no shadow on floating buttons */
+/* flat interface: no edge fade on the sidebar chat list, no shadow on floating buttons or banners */
 [data-app-action-sidebar-scroll] {
     mask-image: none !important;
     -webkit-mask-image: none !important;
 }
 
 main button,
-main button * {
+main button *,
+main aside {
     box-shadow: none !important;
 }
 
@@ -194,7 +210,7 @@ form[data-chatgpt-composer] [role="textbox"] {
     display: none !important;
 }
 
-/* Only conversations need this cover after removing the top fade. Full-bleed views such as
+/* The site's earlier layout: cover its title bar in conversations. Full-bleed views such as
    Settings render their own headings under the shared title bar and must retain transparency. */
 html[data-theme="light"] main:has([data-app-shell-main-content-layout="thread-edge-scroll"]) header [data-app-shell-main-titlebar] {
     background-color: #fcfcfc !important;

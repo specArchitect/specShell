@@ -108,6 +108,7 @@ const DEFAULT_SHORTCUTS = Object.freeze({
   schedule: "Alt+S",
   temporary: "Control+T",
   chatgpt: "Alt+C",
+  deleteChat: "Alt+Delete",
 });
 const SHORTCUT_MODIFIERS = {
   control: ["control", "Control"], ctrl: ["control", "Control"],
@@ -174,8 +175,8 @@ function normalizeShortcuts(value) {
     const chord = parseShortcut(custom) || parseShortcut(map[action]);
     map[action] = chord.accelerator;
     const signature = JSON.stringify([chord.key, chord.control, chord.alt, chord.shift, chord.meta]);
-    // Older maps may already use Alt+C. Don't reset those custom bindings.
-    if (action === "chatgpt" && seen.has(signature) && !Object.hasOwn(value, action)) {
+    // Older maps may already use a newer action's key. Don't reset those custom bindings.
+    if (["chatgpt", "deleteChat"].includes(action) && seen.has(signature) && !Object.hasOwn(value, action)) {
       delete map[action];
       continue;
     }
@@ -207,7 +208,7 @@ function isNewWindowShortcut(input, binding = DEFAULT_SHORTCUTS.newWindow) {
 }
 
 function getChatGPTActionShortcut(input, shortcuts = DEFAULT_SHORTCUTS) {
-  return ["home", "codex", "chatgpt", "projects", "schedule", "temporary"]
+  return ["home", "codex", "chatgpt", "projects", "schedule", "temporary", "deleteChat"]
     .find(action => matchesShortcut(input, shortcuts[action])) || null;
 }
 

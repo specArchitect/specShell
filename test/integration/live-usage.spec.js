@@ -40,7 +40,7 @@ test("the real usage meter shows its percentage at idle, during and after hover,
     expect(result.stubbedResponses).toBeGreaterThan(0);
 
     const shown = (state, where) => {
-      expect(state.labels, `${where}: exactly one persistent percentage`).toBe(1);
+      expect(state.labels, `${where}: exactly one visible persistent percentage`).toBe(1);
       expect(state.text, `${where}: remaining percentage`).toBe("1%");
       expect(state.visible, `${where}: visible`).toBe(true);
       expect(state.covers, `${where}: replaces the diamond in place`).toBe(true);
