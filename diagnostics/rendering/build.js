@@ -44,7 +44,8 @@ function prepareStage(root, stage, suffix) {
   main = replaceOnce(main,
     'activeUserAgent = userAgentMode === "native" ? nativeUserAgent : getBrowserUserAgent(nativeUserAgent);',
     'app.userAgentFallback = nativeUserAgent;\n  require("./render-diagnostics").install();\n  activeUserAgent = app.userAgentFallback;');
-  main = replaceOnce(main, 'preload: path.join(__dirname, "preload.js"),', 'preload: path.join(__dirname, process.argv.includes("--diagnose-rendering") ? "render-diagnostic-preload.js" : "preload.js"),\n      additionalArguments: process.argv.includes("--diagnose-rendering") ? ["--render-diagnostic-enabled"] : [],');
+  main = replaceOnce(main, 'preload: path.join(__dirname, "preload.js"),', 'preload: path.join(__dirname, process.argv.includes("--diagnose-rendering") ? "render-diagnostic-preload.js" : "preload.js"),');
+  main = replaceOnce(main, "--specshell-origin=${new URL(initialUrl).origin}`]", '--specshell-origin=${new URL(initialUrl).origin}`, ...(process.argv.includes("--diagnose-rendering") ? ["--render-diagnostic-enabled"] : [])]');
   fs.writeFileSync(path.join(stage, "main.js"), main);
   for (const [source, destination] of [["main.js", "render-diagnostics.js"], ["preload.js", "render-diagnostic-preload.js"]]) {
     fs.copyFileSync(path.join(root, "diagnostics/rendering", source), path.join(stage, destination));
