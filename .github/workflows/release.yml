@@ -150,8 +150,12 @@ jobs:
           assert tag == 'v' + pkg['version'] == 'v' + manifest['version']
           assert api(f'commits/{tag}')['sha'] == sha, 'Release tag moved'
           releases = sum(json.loads(gh('api', '--paginate', '--slurp', f'repos/{repo}/releases')), [])
-          previous = sorted((r for r in releases if not r['draft'] and not r['prerelease'] and r['tag_name'] != tag),
-                            key=lambda r: r['published_at'], reverse=True)[0]['tag_name']
+          def order(name):
+              match = re.fullmatch(r'v(\d+)\.(\d+)\.(\d+)', name)
+              return tuple(map(int, match.groups())) if match else ()
+          # By version, not publish time: an older version can be published after a newer one.
+          previous = max((r['tag_name'] for r in releases if not r['draft'] and not r['prerelease']
+                          and () < order(r['tag_name']) < order(tag)), key=order)
           assert previous == manifest['previousTag']
           changelog = source('CHANGELOG.md')
           entries = list(re.finditer(r'^## \[([^\]]+)\] - (\d{4}-\d{2}-\d{2})\s*$', changelog, re.M))

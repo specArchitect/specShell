@@ -18,11 +18,15 @@ function changelogEntry(changelog, version) {
   return { date: entry[2], body: changelog.slice(entry.index, entries[1]?.index).trim() };
 }
 
+// By version, not publish time: an older version can be published after a newer one.
 function previousRelease(releases, tag) {
-  const previous = releases.filter(release => !release.draft && !release.prerelease && release.tag_name !== tag)
-    .sort((a, b) => b.published_at.localeCompare(a.published_at))[0];
+  const order = name => name.match(/^v(\d+)\.(\d+)\.(\d+)$/)?.slice(1).map(Number);
+  const compare = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+  const previous = releases.filter(release => !release.draft && !release.prerelease).map(release => release.tag_name)
+    .filter(name => order(name) && compare(order(name), order(tag)) < 0)
+    .sort((a, b) => compare(order(b), order(a)))[0];
   assert(previous, "A preceding published stable release is required");
-  return previous.tag_name;
+  return previous;
 }
 
 function metadata({ pkg, lock, changelog, metainfo, repository, commit, previousTag, assets }) {

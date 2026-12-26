@@ -27,6 +27,20 @@ test("release notes retain the complete current entry and published-tag comparis
     { ...preceding, tag_name: "v9.0.0", draft: true, published_at: "2024-07-01" }], "v8.4.2"), "v8.4.1");
 });
 
+test("the comparison starts at the previous version, whatever order versions were published in", () => {
+  const release = (tag_name, published_at) => ({ ...preceding, tag_name, published_at });
+  const releases = [release("v8.4.0", "2024-06-05"), preceding, release("v8.10.0", "2024-05-01"), release("v8.9.0", "2024-06-06"), release("nightly", "2024-06-09")];
+  assert.equal(previousRelease(releases, "v8.4.2"), "v8.4.1");
+  assert.equal(previousRelease(releases, "v8.11.0"), "v8.10.0", "versions compare as numbers, not text");
+  assert.equal(previousRelease(releases, "v8.4.1"), "v8.4.0", "a later version never precedes an older one");
+  assert.throws(() => previousRelease(releases, "v8.4.0"));
+
+  // The publisher derives the same tag independently and must accept it.
+  const result = publish({ create: true, editState: state => { state.releases.push(...releases.filter(item => item !== preceding)); } });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.state.current.body, /compare\/v8\.4\.1\.\.\.v8\.4\.2/);
+});
+
 test("metadata rejects inconsistent sources, missing packages and malformed release entries", () => {
   for (const change of [
     { lock: { version: "1.0.0", packages: { "": { version: pkg.version } } } },
